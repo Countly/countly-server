@@ -616,6 +616,45 @@ describe('Testing views plugin', function() {
         verifySegments(myList);
     });
     describe('checking deleting view', function() {
+        it('answers 400 when view_id is missing', function(done) {
+            request
+                .get('/i/views?method=delete_view&app_id=' + APP_ID + '&api_key=' + API_KEY_ADMIN)
+                .expect(400)
+                .end(function(err, res) {
+                    if (err) {
+                        return done(err);
+                    }
+                    var ob = JSON.parse(res.text);
+                    ob.should.have.property('result', 'Missing request parameter: view_id');
+                    done();
+                });
+        });
+        it('answers 400 when view_id is empty', function(done) {
+            request
+                .get('/i/views?method=delete_view&app_id=' + APP_ID + '&api_key=' + API_KEY_ADMIN + '&view_id=')
+                .expect(400)
+                .end(function(err, res) {
+                    if (err) {
+                        return done(err);
+                    }
+                    var ob = JSON.parse(res.text);
+                    ob.should.have.property('result', 'Missing request parameter: view_id');
+                    done();
+                });
+        });
+        it('answers 400 Missing api_key without credentials when view_id is missing', function(done) {
+            request
+                .get('/i/views?method=delete_view&app_id=' + APP_ID)
+                .expect(400)
+                .end(function(err, res) {
+                    if (err) {
+                        return done(err);
+                    }
+                    var ob = JSON.parse(res.text);
+                    ob.should.have.property('result', 'Missing parameter "api_key" or "auth_token"');
+                    done();
+                });
+        });
         it('deleting testview0', function(done) {
             var iid = tableResponse['30days'].aaData[0]._id;
             tableResponse["30days"].iTotalRecords -= 1;

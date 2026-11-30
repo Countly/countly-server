@@ -126,9 +126,13 @@ const escapedViewSegments = { "name": true, "segment": true, "height": true, "wi
             else if (ob.params.qstring.method === "delete_view") {
                 var viewName = "";
                 var viewUrl = "";
-                var viewids = ob.params.qstring.view_id;
-                viewids = viewids.split(","); //can pass many, concat ","
                 validateDelete(ob.params, FEATURE_NAME, function(params) {
+                    if (!params.qstring.view_id) {
+                        common.returnMessage(params, 400, 'Missing request parameter: view_id');
+                        resolve();
+                        return;
+                    }
+                    var viewids = (params.qstring.view_id + "").split(","); //can pass many, concat ","
                     Promise.each(viewids, function(viewid) {
                         return new Promise(function(resolveView) {
                             const deleteDocs = [];

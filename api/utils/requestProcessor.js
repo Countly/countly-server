@@ -60,7 +60,10 @@ const INTERNAL_EVENTS = new Set([
 ]);
 
 /**
-* Dispatch a request path to the plugins that handle it, unless it is outside /i and /o or names an internal event
+* Dispatch a request path to the plugins that handle it, unless it is outside /i and /o or names an internal event.
+* A handler that throws or returns a rejected promise is logged, and if no handler has answered the request,
+* it answers 500 instead of leaving the request open. Errors thrown later inside a handler's own callbacks
+* do not reject its promise and are not caught here.
 * @param {string} requestPath - the request's apiPath or fullPath
 * @param {object} ob - dispatch params
 * @returns {boolean} true if a plugin handles the path
@@ -69,7 +72,20 @@ function dispatchRequestPath(requestPath, ob) {
     if (!REQUEST_ROUTE_PATH.test(requestPath) || INTERNAL_EVENTS.has(requestPath)) {
         return false;
     }
-    return plugins.dispatch(requestPath, ob);
+    return plugins.dispatch(requestPath, ob, function(err, results) {
+        var failed = (results || []).filter(function(result) {
+            return result && result.status === "rejected";
+        });
+        if (!failed.length) {
+            return;
+        }
+        failed.forEach(function(result) {
+            var error = result.reason;
+            log.e('Error in handler of %s: %j', requestPath, (error && (error.stack || error.message)) || error);
+        });
+        //returnMessage skips a request a handler has already answered
+        common.returnMessage(ob.params, 500, 'Server error');
+    });
 }
 
 /**
