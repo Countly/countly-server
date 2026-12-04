@@ -177,4 +177,41 @@ describe("pluginManager: database operations nobody awaits", function() {
         res.insertedId.should.equal("id1");
         unawaitedLogs().should.eql([]);
     });
+    it("calls a callback that throws once, and logs the throw instead of passing it back", async function() {
+        // A callback that threw used to be called a second time with its own error, which
+        // async reports as "Callback was already called" in an unhandled rejection.
+        var col = db.collection("logsabc");
+        col._insertOne = function() {
+            return Promise.resolve({acknowledged: true, insertedId: "id1"});
+        };
+        var calls = [];
+
+        col.insertOne({a: 1}, function(err, res) {
+            calls.push([err, res && res.insertedId]);
+            throw new Error("callback failed");
+        });
+        await settle();
+
+        calls.should.eql([[undefined, "id1"]]);
+        unhandled.should.eql([]);
+        errorLines.some(function(line) {
+            return line.indexOf("Callback of an operation on logsabc failed") !== -1;
+        }).should.equal(true);
+    });
+
+    it("still passes a failed operation to its callback once", async function() {
+        var col = db.collection("logsabc");
+        col._insertOne = function() {
+            return Promise.reject(Object.assign(new Error("interrupted at shutdown"), {code: 11600}));
+        };
+        var calls = [];
+
+        col.insertOne({a: 1}, function(err) {
+            calls.push(err && err.code);
+        });
+        await settle();
+
+        calls.should.eql([11600]);
+        unhandled.should.eql([]);
+    });
 });

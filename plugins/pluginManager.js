@@ -2740,11 +2740,15 @@ var pluginManager = function pluginManager() {
                     if (typeof callback === "function") {
                         promise = promise.then(function(res) {
                             callback(undefined, res);
+                        }, function(err) {
+                            callback(err, null);
                         });
                     }
                     var handled = promise.catch(function(err) {
                         if (typeof callback === "function") {
-                            callback(err, null);
+                            // The callback itself threw. It already ran once: calling it again with
+                            // its own error made async report "Callback was already called".
+                            logDbWrite.e("Callback of an operation on " + collection + " failed %j %s", data, err, err && err.stack);
                         }
                         else {
                             if (ignore_errors && ignore_errors.indexOf(err.code) === -1) {
