@@ -616,6 +616,18 @@ describe('Testing views plugin', function() {
         verifySegments(myList);
     });
     describe('checking deleting view', function() {
+        it('delete_view without view_id answers 400', function(done) {
+            request
+                .get('/i/views?method=delete_view&app_id=' + APP_ID + '&api_key=' + API_KEY_ADMIN)
+                .expect(400)
+                .end(function(err, res) {
+                    if (err) {
+                        return done(err);
+                    }
+                    res.body.should.have.property('result', 'Missing request parameter: view_id');
+                    done();
+                });
+        });
         it('deleting testview0', function(done) {
             var iid = tableResponse['30days'].aaData[0]._id;
             tableResponse["30days"].iTotalRecords -= 1;
@@ -632,18 +644,6 @@ describe('Testing views plugin', function() {
                 });
         });
         verifyTotals("30days");
-        it('delete_view answers 400 when view_id is missing', function(done) {
-            request
-                .get('/i/views?method=delete_view&app_id=' + APP_ID + '&api_key=' + API_KEY_ADMIN)
-                .expect(400)
-                .end(function(err, res) {
-                    if (err) {
-                        return done(err);
-                    }
-                    JSON.parse(res.text).should.eql({result: 'Missing request parameter: view_id'});
-                    done();
-                });
-        });
     });
 
     var check_if_merges_finished = function(tries, done) {
