@@ -641,6 +641,18 @@ describe('Testing views plugin', function() {
                 });
         });
         verifyTotals("30days");
+        it('delete_view answers 400 when view_id is missing', function(done) {
+            request
+                .get('/i/views?method=delete_view&app_id=' + APP_ID + '&api_key=' + API_KEY_ADMIN)
+                .expect(400)
+                .end(function(err, res) {
+                    if (err) {
+                        return done(err);
+                    }
+                    JSON.parse(res.text).should.eql({result: 'Missing request parameter: view_id'});
+                    done();
+                });
+        });
     });
 
     var check_if_merges_finished = function(tries, done) {
