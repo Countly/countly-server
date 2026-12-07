@@ -264,15 +264,21 @@ describe('Testing views plugin', function() {
         });
         ["getTable", "getTotals"].forEach(function(action) {
             ["]]>", "[1,"].forEach(function(badPeriod) {
-                it(action + ' should answer 400 for period ' + badPeriod, function(done) {
+                // 24.05 answers an unparseable [start, end] period from the range it resolves to
+                // (#8245), where master answers 400; either way the request is answered
+                it(action + ' should answer with the resolved range for period ' + badPeriod, function(done) {
                     request
                         .get('/o?api_key=' + API_KEY_ADMIN + '&app_id=' + APP_ID + '&method=views&action=' + action + '&period=' + encodeURIComponent(badPeriod))
-                        .expect(400)
+                        .expect(200)
                         .end(function(err, res) {
                             if (err) {
                                 return done(err);
                             }
-                            JSON.parse(res.text).should.eql({result: "Bad request parameter: period"});
+                            var ob = JSON.parse(res.text);
+                            ob.should.not.have.property('result');
+                            if (action === "getTable") {
+                                ob.should.have.property('aaData');
+                            }
                             done();
                         });
                 });
