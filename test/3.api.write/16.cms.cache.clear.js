@@ -5,11 +5,13 @@ request = request(testUtils.url);
 
 describe('Clearing the CMS cache', function() {
     var API_KEY_ADMIN = "";
+    var APP_ID = "";
 
     it('clears it for a member with write access', function(done) {
         API_KEY_ADMIN = testUtils.get("API_KEY_ADMIN");
+        APP_ID = testUtils.get("APP_ID");
         request
-            .get('/i/cms/clear?api_key=' + API_KEY_ADMIN)
+            .get('/i/cms/clear?api_key=' + API_KEY_ADMIN + '&app_id=' + APP_ID)
             .expect(200)
             .end(function(err, res) {
                 if (err) {
@@ -22,7 +24,7 @@ describe('Clearing the CMS cache', function() {
 
     it('treats the entry id as a literal prefix', function(done) {
         request
-            .get('/i/cms/clear?api_key=' + API_KEY_ADMIN + '&_id=' + encodeURIComponent('server-guides(['))
+            .get('/i/cms/clear?api_key=' + API_KEY_ADMIN + '&app_id=' + APP_ID + '&_id=' + encodeURIComponent('server-guides(['))
             .expect(200)
             .end(function(err, res) {
                 if (err) {
