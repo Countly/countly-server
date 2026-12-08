@@ -3,7 +3,7 @@ var fs = require("fs");
 var path = require("path");
 var jimp = require("jimp");
 // the lifted routes clean the image id with common.sanitizeFilename
-var common = require("../../api/utils/common.js");
+var realCommon = require("../../api/utils/common.js");
 
 // The dashboard's /apps/icon and /member/icon routes resize the uploaded image
 // with jimp and store it through countlyFs. app.js builds an express app on
@@ -95,6 +95,7 @@ function post(source, req, member) {
         };
         // names the lifted source refers to
         var countlyConfig = {path: ""};
+        var common = realCommon;
         var __dirname = FRONTEND_DIR;
         var plugins = {
             callMethod: function() {}
