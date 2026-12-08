@@ -133,9 +133,9 @@ appsApi.getAppsDetails = function(params) {
                                 { user_of: params.qstring.app_id },
                                 {
                                     'permission._.u':
-                                    {
-                                        $elemMatch: { $elemMatch: { $eq: params.qstring.app_id } }
-                                    }
+                                        {
+                                            $elemMatch: { $elemMatch: { $eq: params.qstring.app_id } }
+                                        }
                                 }
                             ]
                         }, {

@@ -1612,14 +1612,14 @@
     var globalDatepicker = countlyBaseComponent.extend({
         computed: {
             globalDate:
-            {
-                get: function() {
-                    return this.$store.getters["countlyCommon/period"];
-                },
-                set: function(newVal) {
-                    countlyCommon.setPeriod(newVal);
+                {
+                    get: function() {
+                        return this.$store.getters["countlyCommon/period"];
+                    },
+                    set: function(newVal) {
+                        countlyCommon.setPeriod(newVal);
+                    }
                 }
-            }
         },
         methods: {
             onChange: function() {
