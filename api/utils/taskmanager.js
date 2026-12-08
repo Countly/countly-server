@@ -943,10 +943,10 @@ taskmanager.getCounts = function(options, callback) {
         {$match: options.query},
         {
             $group:
-            {
-                _id: '$app_id',
-                c: {$sum: 1}
-            }
+                {
+                    _id: '$app_id',
+                    c: {$sum: 1}
+                }
         }
     ], {allowDiskUse: true}, function(err, docs) {
         callback(err, docs);

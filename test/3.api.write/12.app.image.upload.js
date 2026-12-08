@@ -3,6 +3,7 @@ var should = require('should');
 var testUtils = require("../testUtils");
 var fs = require('fs');
 var path = require('path');
+var jimp = require('jimp');
 request = request(testUtils.url);
 
 var API_KEY_ADMIN = "";
@@ -53,6 +54,22 @@ function fetchStoredIcon(appId, attempts, callback) {
         });
 }
 
+/**
+ * Check the served icon is what iconUpload stores: the upload cropped to a
+ * 72x72 PNG, not the original file passed through
+ * @param {Buffer} body - the served icon
+ * @param {Function} done - mocha callback
+ * @returns {void}
+ */
+function shouldBeResizedIcon(body, done) {
+    jimp.Jimp.read(body).then(function(icon) {
+        icon.mime.should.equal("image/png");
+        icon.bitmap.width.should.equal(72);
+        icon.bitmap.height.should.equal(72);
+        done();
+    }).catch(done);
+}
+
 describe('App icon upload on create', function() {
     var createdId = null;
 
@@ -85,7 +102,7 @@ describe('App icon upload on create', function() {
             body.length.should.be.above(0);
             Buffer.compare(body, DEFAULT_ICON).should.not.equal(0,
                 "the default icon came back, so the uploaded file never reached the handler");
-            done();
+            shouldBeResizedIcon(body, done);
         });
     });
 
@@ -173,7 +190,7 @@ describe('App icon upload on update', function() {
             body.length.should.be.above(0);
             Buffer.compare(body, DEFAULT_ICON).should.not.equal(0,
                 "the default icon still came back, so the uploaded file never reached the handler");
-            done();
+            shouldBeResizedIcon(body, done);
         });
     });
 

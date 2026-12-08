@@ -208,7 +208,7 @@
             }
         },
         template:
-				'<div :class="skinToApply" v-if="hasDiff" :style="leftPadding" >' +
+            '<div :class="skinToApply" v-if="hasDiff" :style="leftPadding" >' +
 					'<div  v-if="isModal" class="cly-vue-diff-helper-modal bu-pl-2">\n' +
 						'<slot name="main">\n' +
 							'<div class="message">\n' +

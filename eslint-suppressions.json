@@ -273,9 +273,6 @@
     }
   },
   "frontend/express/public/javascripts/countly/countly.helpers.js": {
-    "jsdoc/require-param": {
-      "count": 1
-    },
     "jsdoc/require-returns-check": {
       "count": 3
     },
