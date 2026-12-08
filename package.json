@@ -90,7 +90,7 @@
     "nodemailer": "10.6.2",
     "object-hash": "3.0.0",
     "properties-parser": "0.6.0",
-    "puppeteer": "^25.7.0",
+    "puppeteer": "^26.0.0",
     "rate-limiter-flexible": "^11.0.0",
     "sass": "1.108.2",
     "semver": "^7.7.1",
