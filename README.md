@@ -50,7 +50,7 @@ With **flexible data tracking**, **customizable dashboards**, and a **modular pl
 
 :pushpin: **Note**: Countly SDKs are identical across all editions.
 
-For a detailed comparison of different editions [please check here](https://countly.com/pricing). To try the Countly Flex [please visit this page]([https://countly.com/flex](https://countly.com/flex)).
+For a detailed comparison of different editions [please check here](https://countly.com/pricing). To try the Countly Flex [please visit this page](https://countly.com/flex).
 
 ## 📦 What is included in this repository?
 
