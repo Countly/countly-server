@@ -262,6 +262,28 @@ describe('Testing views plugin', function() {
                     done();
                 });
         });
+        ["getTable", "getTotals"].forEach(function(action) {
+            ["]]>", "[1,"].forEach(function(badPeriod) {
+                // 24.05 answers an unparseable [start, end] period from the range it resolves to
+                // (#8245), where master answers 400; either way the request is answered
+                it(action + ' should answer with the resolved range for period ' + badPeriod, function(done) {
+                    request
+                        .get('/o?api_key=' + API_KEY_ADMIN + '&app_id=' + APP_ID + '&method=views&action=' + action + '&period=' + encodeURIComponent(badPeriod))
+                        .expect(200)
+                        .end(function(err, res) {
+                            if (err) {
+                                return done(err);
+                            }
+                            var ob = JSON.parse(res.text);
+                            ob.should.not.have.property('result');
+                            if (action === "getTable") {
+                                ob.should.have.property('aaData');
+                            }
+                            done();
+                        });
+                });
+            });
+        });
     });
 
     describe('Check adding views', function() {
@@ -609,6 +631,18 @@ describe('Testing views plugin', function() {
         verifySegments(myList);
     });
     describe('checking deleting view', function() {
+        it('delete_view without view_id answers 400', function(done) {
+            request
+                .get('/i/views?method=delete_view&app_id=' + APP_ID + '&api_key=' + API_KEY_ADMIN)
+                .expect(400)
+                .end(function(err, res) {
+                    if (err) {
+                        return done(err);
+                    }
+                    res.body.should.have.property('result', 'Missing request parameter: view_id');
+                    done();
+                });
+        });
         it('deleting testview0', function(done) {
             var iid = tableResponse['30days'].aaData[0]._id;
             tableResponse["30days"].iTotalRecords -= 1;
