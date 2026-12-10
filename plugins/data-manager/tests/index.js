@@ -1,4 +1,5 @@
 require('./category.js');
+require('./change-category.js');
 
 try {
     require('./index.ee.js');
