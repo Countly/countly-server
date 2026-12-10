@@ -66,7 +66,7 @@ describe('Data manager: change event category', function() {
     it('sets the category of existing and new map entries and keeps their other fields', async function() {
         var res = await changeCategory({app_id: APP_ID, category: 'cat_a', events: JSON.stringify(['purchase', 'login'])});
         res.status.should.equal(200, res.text);
-        res.body.should.have.property('result', 'Success');
+        res.body.should.equal('Success');
 
         var doc = await eventsDoc(APP_ID);
         doc.map.should.eql({
