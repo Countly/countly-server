@@ -83,14 +83,16 @@ plugins.register("/o/data-manager/events", function(ob) {
                     return {...combined, ...mapObj};
                 });
 
-            const eventMap = {};
+            const eventMap = Object.create(null);
             events?.forEach(ev=>{
                 eventMap[ev.key] = ev;
             });
             auditLogs.forEach(al=>{
                 al.userName = membersMap[al.user_id];
                 let key = al.event;
-                eventMap[key].audit = al;
+                if (eventMap[key]) {
+                    eventMap[key].audit = al;
+                }
             });
 
             common.returnOutput(ob.params, Object.values(eventMap));
@@ -238,15 +240,35 @@ plugins.register("/i/data-manager/event/change-category", function(ob) {
     validateUpdate(ob.params, FEATURE_NAME, async function() {
         try {
             let appId = ob.params.qstring.app_id;
-            let events = JSON.parse(ob.params.qstring.events);
             let category = ob.params.qstring.category;
+            let events;
+            try {
+                events = typeof ob.params.qstring.events === "string" ? JSON.parse(ob.params.qstring.events) : ob.params.qstring.events;
+            }
+            catch {
+                common.returnMessage(ob.params, 400, "Invalid events");
+                return;
+            }
+            if (!Array.isArray(events) || !events.length || events.some(e => typeof e !== "string")) {
+                common.returnMessage(ob.params, 400, "events must be a non-empty array of event keys");
+                return;
+            }
+            const forbidden = events.find(e => common.isForbiddenFieldName(e));
+            if (typeof forbidden !== "undefined") {
+                common.returnMessage(ob.params, 400, "Invalid event key: " + forbidden);
+                return;
+            }
 
             const eventsData = await common.db.collection('events').findOne({'_id': common.db.ObjectID(appId)});
+            if (!eventsData) {
+                common.returnMessage(ob.params, 404, "No events found for this app");
+                return;
+            }
 
             eventsData.map = eventsData.map || {};
 
             events.forEach(e=>{
-                if (eventsData.map && eventsData.map[e]) {
+                if (Object.prototype.hasOwnProperty.call(eventsData.map, e) && eventsData.map[e]) {
                     eventsData.map[e].category = category;
                 }
                 else {
