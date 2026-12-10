@@ -232,27 +232,49 @@ plugins.register("/i/data-manager/event/change-category", function(ob) {
     validateUpdate(ob.params, FEATURE_NAME, async function() {
         try {
             let appId = ob.params.qstring.app_id;
-            let events = JSON.parse(ob.params.qstring.events);
             let category = ob.params.qstring.category;
-
-            const eventsData = await common.db.collection('events').findOne({'_id': common.db.ObjectID(appId)});
-
-            if (!eventsData.map) {
-                eventsData.map = {};
+            let events;
+            try {
+                events = typeof ob.params.qstring.events === "string" ? JSON.parse(ob.params.qstring.events) : ob.params.qstring.events;
+            }
+            catch (parseError) {
+                common.returnMessage(ob.params, 400, "Invalid events");
+                return;
+            }
+            if (!Array.isArray(events) || !events.length || !events.every(e => typeof e === "string")) {
+                common.returnMessage(ob.params, 400, "events must be a non-empty array of event keys");
+                return;
+            }
+            if (typeof category !== "string") {
+                common.returnMessage(ob.params, 400, "category must be a string");
+                return;
+            }
+            const invalidKey = events.find(e => common.isForbiddenFieldName(e));
+            if (invalidKey !== undefined) {
+                common.returnMessage(ob.params, 400, "Invalid event key: " + invalidKey);
+                return;
             }
 
+            const eventsData = await common.db.collection('events').findOne({'_id': common.db.ObjectID(appId)}, {projection: {map: 1}});
+            if (!eventsData) {
+                common.returnMessage(ob.params, 404, "No events found for this app");
+                return;
+            }
+
+            const map = eventsData.map && typeof eventsData.map === "object" ? eventsData.map : {};
+
             events.forEach(e=>{
-                if (eventsData.map && eventsData.map[e]) {
-                    eventsData.map[e].category = category;
+                if (Object.prototype.hasOwnProperty.call(map, e) && map[e] && typeof map[e] === "object") {
+                    map[e].category = category;
                 }
                 else {
-                    eventsData.map[e] = {category: category};
+                    map[e] = {category: category};
                 }
             });
 
-            await common.db.collection('events').update(
+            await common.db.collection('events').updateOne(
                 {'_id': common.db.ObjectID(appId)},
-                {$set: {map: eventsData.map}}
+                {$set: {map: map}}
             );
 
             events.forEach(event=>{
