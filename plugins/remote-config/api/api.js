@@ -87,7 +87,7 @@ plugins.setConfigs("remote-config", {
         if (params.qstring.method !== "ab") {
             return false;
         }
-        return new Promise(function(resolve, reject) {
+        return new Promise(function(resolve) {
             params.qstring.app_id = params.app_id;
             var keys = [];
 
@@ -105,7 +105,7 @@ plugins.setConfigs("remote-config", {
             }
             else {
                 common.returnMessage(params, 400, 'Missing Keys');
-                return reject(true);
+                return resolve(); //already answered with 400; nothing waits for a rejection
             }
             params.app_user = params.app_user || {};
             var user = JSON.parse(JSON.stringify(params.app_user));
@@ -124,7 +124,7 @@ plugins.setConfigs("remote-config", {
             ], function(err, result) {
                 if (err || !result) {
                     common.returnMessage(params, 400, 'Error while fetching remote config data.');
-                    return reject(true);
+                    return resolve(); //already answered with 400; nothing waits for a rejection
                 }
                 var abParameters = result[0] || [];
                 var output = {};
@@ -721,7 +721,7 @@ plugins.setConfigs("remote-config", {
      * @returns {String} response
      */
     function getRemoteConfig(params) {
-        return new Promise(function(resolve, reject) {
+        return new Promise(function(resolve) {
             params.qstring.app_id = params.app_id;
             var keys = [];
             var omitKeys = [];
@@ -783,7 +783,7 @@ plugins.setConfigs("remote-config", {
             ], function(err, result) {
                 if (err || !result) {
                     common.returnMessage(params, 400, 'Error while fetching remote config data.');
-                    return reject(true);
+                    return resolve(); //already answered with 400; nothing waits for a rejection
                 }
 
                 var parameters = result[0] || [];
@@ -915,7 +915,7 @@ plugins.setConfigs("remote-config", {
                 }, function(e) {
                     if (e) {
                         common.returnMessage(params, 400, 'Error while fetching remote config data.');
-                        return reject(true);
+                        return resolve(); //already answered with 400; nothing waits for a rejection
                     }
                     updateParametersInDb(params, parametersCountArray);
                     common.returnOutput(params, output, true);
