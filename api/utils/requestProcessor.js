@@ -3502,7 +3502,8 @@ const processRequest = (params) => {
                     validateUserForGlobalAdmin(params, countlyApi.mgmt.cms.saveEntries);
                     break;
                 case 'clear':
-                    validateUserForWrite(params, countlyApi.mgmt.cms.clearCache);
+                    //the CMS cache is shared by the whole server, like the entries the save route above writes
+                    validateUserForGlobalAdmin(params, countlyApi.mgmt.cms.clearCache);
                     break;
                 default:
                     if (!dispatchRequestPath(apiPath, {
