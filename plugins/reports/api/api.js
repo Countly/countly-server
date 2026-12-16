@@ -616,7 +616,7 @@ function publicReportFields(args) {
                         else {
                             if (params && params.res) {
                                 var html = res.message;
-                                if (result.report_type !== "core") {
+                                if ((result.report_type || "core") !== "core") {
                                     html = ejs.render(res.message.template, res.message.data);
                                 }
 
