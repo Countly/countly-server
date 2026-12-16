@@ -566,14 +566,15 @@ class CacheMaster {
      * Register a set of operators for a particular cache group.
      *
      * @param  {String} group            group key
+     * @param  {Object} options          group operators
      * @param  {Function} options.init   initializer - an "async () => [Object]" kind of function, preloads data to cache on startup
      * @param  {string[]} options.Cls    class - an optional array of ["require path", "export name"] which resolves to a Jsonable subclass to construct instances
      * @param  {Function} options.read   reader - an "async (key) => Object" kind of function, returns data to cache if any for the key supplied
      * @param  {Function} options.write  writer - an "async (key, data) => Object" kind of function, persists the data cached if needed (must return the data persisted on success)
      * @param  {Function} options.update updater - an "async (key, update) => Object" kind of function, updates persisted data if needed
      * @param  {Function} options.remove remover - an "async (key) => Object" kind of function, removes persisted data if needed
-     * @param  {int} age                 how long in ms to keep records in memory for the group
      * @param  {int} size                how much records to keep in memory for the group
+     * @param  {int} age                 how long in ms to keep records in memory for the group
      */
     init(group, {init, Cls, read, write, update, remove}, size = null, age = null) {
         this.operators[group] = {init, Cls, read, write, update, remove};
