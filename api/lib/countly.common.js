@@ -2487,31 +2487,32 @@ countlyCommon.getTimestampRangeQuery = function(params, inSeconds) {
             periodObj.currentPeriodArr.push(periodObj.activePeriod);
         }
     }
-    var tmpArr;
-    var ts = {};
+    /**
+    * Start of a day, in milliseconds. With an app timezone this is local midnight in that
+    * zone, computed with the offset in force at local midnight. Reading the offset at UTC
+    * midnight of the same date instead is an hour off when a DST switch falls between the
+    * two instants, as it does in Australia and New Zealand.
+    * @param {string} periodKey - day in YYYY.M.D format
+    * @param {number} addDays - days to move forward from periodKey
+    * @returns {number} start of the day in milliseconds
+    */
+    var dayStart = function(periodKey, addDays) {
+        var parts = periodKey.split(".");
+        var utcMidnight = Date.UTC(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+        if (params.appTimezone) {
+            return moment.tz(moment.utc(utcMidnight).add(addDays, 'days').format("YYYY-MM-DD"), params.appTimezone).valueOf();
+        }
+        var day = moment(new Date(utcMidnight)).add(addDays, 'days');
+        return day.valueOf() - day.utcOffset() * 60000;
+    };
 
-    tmpArr = periodObj.currentPeriodArr[0].split(".");
-    ts.$gte = moment(new Date(Date.UTC(parseInt(tmpArr[0]), parseInt(tmpArr[1]) - 1, parseInt(tmpArr[2]))));
-    if (params.appTimezone) {
-        ts.$gte.tz(params.appTimezone);
-    }
+    var ts = {
+        $gte: dayStart(periodObj.currentPeriodArr[0], 0),
+        $lt: dayStart(periodObj.currentPeriodArr[periodObj.currentPeriodArr.length - 1], 1)
+    };
     if (inSeconds) {
-        ts.$gte = ts.$gte.valueOf() / 1000 - ts.$gte.utcOffset() * 60;
-    }
-    else {
-        ts.$gte = ts.$gte.valueOf() - ts.$gte.utcOffset() * 60000;
-    }
-
-    tmpArr = periodObj.currentPeriodArr[periodObj.currentPeriodArr.length - 1].split(".");
-    ts.$lt = moment(new Date(Date.UTC(parseInt(tmpArr[0]), parseInt(tmpArr[1]) - 1, parseInt(tmpArr[2])))).add(1, 'days');
-    if (params.appTimezone) {
-        ts.$lt.tz(params.appTimezone);
-    }
-    if (inSeconds) {
-        ts.$lt = ts.$lt.valueOf() / 1000 - ts.$lt.utcOffset() * 60;
-    }
-    else {
-        ts.$lt = ts.$lt.valueOf() - ts.$lt.utcOffset() * 60000;
+        ts.$gte = ts.$gte / 1000;
+        ts.$lt = ts.$lt / 1000;
     }
     return ts;
 };
