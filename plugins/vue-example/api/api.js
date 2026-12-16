@@ -119,10 +119,10 @@ const mockCollection = [...Array(100)].map((elem, idx) => {
             var updates = records.map(function(record) {
                 return {
                     'updateOne':
-                    {
-                        'filter': { '_id': common.db.ObjectID(record._id) },
-                        'update': { '$set': { 'status': record.status } }
-                    }
+                        {
+                            'filter': { '_id': common.db.ObjectID(record._id) },
+                            'update': { '$set': { 'status': record.status } }
+                        }
                 };
             });
             var done = function(result) {

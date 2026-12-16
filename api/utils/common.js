@@ -4004,12 +4004,12 @@ class DataTable {
         }
         pipeline.push({
             $facet:
-            {
-                ...customFacets,
-                fullTotal: [{$group: {"_id": null, "value": {$sum: 1}}}],
-                filteredTotal: $facetFilteredTotal,
-                pagedData: $facetPagedData,
-            }
+                {
+                    ...customFacets,
+                    fullTotal: [{$group: {"_id": null, "value": {$sum: 1}}}],
+                    filteredTotal: $facetFilteredTotal,
+                    pagedData: $facetPagedData,
+                }
         });
         return pipeline;
     }
