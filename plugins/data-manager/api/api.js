@@ -245,10 +245,6 @@ plugins.register("/i/data-manager/event/change-category", function(ob) {
                 common.returnMessage(ob.params, 400, "events must be a non-empty array of event keys");
                 return;
             }
-            if (typeof category !== "string") {
-                common.returnMessage(ob.params, 400, "category must be a string");
-                return;
-            }
             const invalidKey = events.find(e => common.isForbiddenFieldName(e));
             if (invalidKey !== undefined) {
                 common.returnMessage(ob.params, 400, "Invalid event key: " + invalidKey);
