@@ -200,9 +200,11 @@ describe("pluginManager: database operations nobody awaits", function() {
     });
 
     it("returns the cursor of a database-level aggregate called without a callback", async function() {
-        var cursor = {toArray: function() {
-            return Promise.resolve([{n: 1}]);
-        }};
+        var cursor = {
+            toArray: function() {
+                return Promise.resolve([{n: 1}]);
+            }
+        };
         db._aggregate = function() {
             return cursor;
         };
@@ -216,9 +218,11 @@ describe("pluginManager: database operations nobody awaits", function() {
 
     it("passes the results of a database-level aggregate to its callback", async function() {
         db._aggregate = function() {
-            return {toArray: function() {
-                return Promise.resolve([{n: 1}]);
-            }};
+            return {
+                toArray: function() {
+                    return Promise.resolve([{n: 1}]);
+                }
+            };
         };
         var calls = [];
 
