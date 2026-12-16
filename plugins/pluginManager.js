@@ -2581,6 +2581,14 @@ var pluginManager = function pluginManager() {
                 }
 
                 var promise = obj["_" + name](...args);
+                if (!promise || typeof promise.then !== "function") {
+                    //a cursor (db.aggregate) goes back to a caller without a callback unchanged;
+                    //a caller with one gets its results
+                    if (typeof callback !== "function") {
+                        return promise;
+                    }
+                    promise = promise && typeof promise.toArray === "function" ? promise.toArray() : Promise.resolve(promise);
+                }
                 if (typeof callback === "function") {
                     promise = promise.then(function(res) {
                         callback(undefined, res);

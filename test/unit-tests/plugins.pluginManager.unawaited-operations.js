@@ -199,6 +199,38 @@ describe("pluginManager: database operations nobody awaits", function() {
         }).should.equal(true);
     });
 
+    it("returns the cursor of a database-level aggregate called without a callback", async function() {
+        var cursor = {toArray: function() {
+            return Promise.resolve([{n: 1}]);
+        }};
+        db._aggregate = function() {
+            return cursor;
+        };
+
+        var result = db.aggregate([{$documents: [{n: 1}]}]);
+
+        result.should.equal(cursor);
+        (await result.toArray()).should.eql([{n: 1}]);
+        unhandled.should.eql([]);
+    });
+
+    it("passes the results of a database-level aggregate to its callback", async function() {
+        db._aggregate = function() {
+            return {toArray: function() {
+                return Promise.resolve([{n: 1}]);
+            }};
+        };
+        var calls = [];
+
+        db.aggregate([{$documents: [{n: 1}]}], function(err, res) {
+            calls.push([err, res]);
+        });
+        await settle();
+
+        calls.should.eql([[undefined, [{n: 1}]]]);
+        unhandled.should.eql([]);
+    });
+
     it("still passes a failed operation to its callback once", async function() {
         var col = db.collection("logsabc");
         col._insertOne = function() {
