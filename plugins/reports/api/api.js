@@ -579,7 +579,7 @@ function publicReportFields(args) {
                         }
                         else if (res) {
                             var html = res.message;
-                            if (result.report_type !== "core") {
+                            if ((result.report_type || "core") !== "core") {
                                 html = ejs.render(res.message.template, res.message.data);
                             }
 
@@ -626,7 +626,7 @@ function publicReportFields(args) {
                         }
                         else if (res) {
                             var html = res.message;
-                            if (result.report_type !== "core") {
+                            if ((result.report_type || "core") !== "core") {
                                 html = ejs.render(res.message.template, res.message.data);
                             }
                             const filePath = '/tmp/email_report_' + new Date().getTime() + '.pdf';
