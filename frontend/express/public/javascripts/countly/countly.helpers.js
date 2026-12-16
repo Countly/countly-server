@@ -5,6 +5,7 @@
  */
 /**
  * Some helper functions to be used throughout all views. Includes custom popup, alert and confirm dialogs for the time being.
+ * @param {object} CountlyHelpers - namespace object the helper functions are attached to
  * @name CountlyHelpers
  * @global
  * @namespace CountlyHelpers
@@ -2514,9 +2515,9 @@
     CountlyHelpers.expandRowIconColumn = function() {
         return {
             "mData":
-            function() {
-                return '<i class="material-icons expand-row-icon">  keyboard_arrow_down  </i>';
-            },
+                function() {
+                    return '<i class="material-icons expand-row-icon">  keyboard_arrow_down  </i>';
+                },
             "sType": "string",
             "sTitle": '',
             "bSortable": false,

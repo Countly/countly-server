@@ -1,3 +1,29 @@
+## Version 25.03.61
+Fixes:
+- [views] `delete_view` without a `view_id` is answered with `400` instead of leaving the request hanging and reporting a crash
+
+Enterprise Features:
+- [license] A datapoint-limit-exceeded bar shows on every dashboard page for every member while usage is over the licence tier limit, replacing the overage notice only global admins saw
+
+Enterprise Fixes:
+- [drill] Segmentation meta for NPS, survey and rating events no longer crashes when the app has no drill meta for them
+
+Dependencies:
+- MongoDB driver 7.9.1, nodemailer 10.6.1, express-rate-limit 8.7.5, puppeteer 25.18.1, jimp 1.7.0, node-forge 1.4.4 (push), tar-stream 3.3.0 (system-utility) and other updates
+
+## Version 25.03.60
+Security Fixes:
+- [core] Internal plugin events can no longer be requested as URL paths; such requests are answered with `400 Invalid path` instead of running plugin hooks (also fixes server crashes on `/o/method/total_users`)
+- [compliance-hub] `/o/app_users/consents` accepts filters and sorting only on the columns the consents table shows
+- [surveys] NPS and survey popup pages answer an unknown widget id with a fixed plain-text message
+
+Enterprise Fixes:
+- [drill] Cross-app saved query listing accepts a single app id and rejects an invalid `apps` parameter with `400` instead of failing
+- [surveys] NPS and Survey detail tables show only the selected dates for custom date ranges (before, browsers outside UTC got one extra day)
+
+Dependencies:
+- MongoDB driver 7.9.0, mongodb-connection-string-url 7.0.3, nodemailer 10.6.0, rate-limiter-flexible 11.5.0, puppeteer 25.17.0, @microsoft/microsoft-graph-client 3.1.0 (active_directory) and other updates
+
 ## Version 25.03.59
 Upgrade Notes:
 - Node.js 26 is the default for Docker images and clean installs; Node.js 20.18+ and 22 keep working, and `bin/upgrade/25.03/upgrade.nodejs.26.sh` is optional
