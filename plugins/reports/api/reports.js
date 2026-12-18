@@ -342,7 +342,7 @@ var metricProps = {
                                     event = event && event.length ? event : null;
                                 }
                                 else if (parts[1] === "[CLY]_push_sent" || parts[1] === "[CLY]_push_open" || parts[1] === "[CLY]_push_action") {
-                                    if ((params.app.gcm && Object.keys(params.app.gcm).length) || (params.app.apn && Object.keys(params.app.apn).length)) {
+                                    if (hasPushCredentials(params.app)) {
                                         event = parts[1];
                                     }
                                 }
@@ -614,7 +614,7 @@ var metricProps = {
                                         }
                                         delete apps[i].results.analytics.paying_users;
 
-                                        if ((apps[i].gcm && Object.keys(apps[i].gcm).length) || (apps[i].apn && Object.keys(apps[i].apn).length)) {
+                                        if (hasPushCredentials(apps[i])) {
                                             if (!apps[i].results.push) {
                                                 apps[i].results.push = {};
                                             }
@@ -933,6 +933,26 @@ var metricProps = {
     }
 
     /**
+    * Whether the app has push credentials, so its report gets a push section.
+    * The push plugin keeps credentials per platform in plugins.push (a, i, h),
+    * each with the _id of its credentials document; gcm and apn are the
+    * fields older versions used.
+    * @param {object} app - app document
+    * @returns {boolean} true if any platform has credentials
+    */
+    function hasPushCredentials(app) {
+        if (!app) {
+            return false;
+        }
+        if ((app.gcm && Object.keys(app.gcm).length) || (app.apn && Object.keys(app.apn).length)) {
+            return true;
+        }
+        return ["a", "i", "h"].some(function(platform) {
+            return !!common.dot(app, "plugins.push." + platform + "._id");
+        });
+    }
+
+    /**
     * get session data
     * @param {object} _sessionDb - session original data
     * @param {object} totalUserOverrideObj - user data
@@ -1011,13 +1031,15 @@ var metricProps = {
 
             var tmpUniqObj2,
                 tmpPreviousUniq = 0,
-                tmpPreviousPaying = 0;
+                tmpPreviousPaying = 0,
+                tmpPreviousMsgEnabled = 0;
 
             for (let i = 0; i < (_periodObj.previousUniquePeriodCheckArr.length); i++) {
                 tmpUniqObj2 = countlyCommon.getDescendantProp(_sessionDb, _periodObj.previousUniquePeriodCheckArr[i]);
                 tmpUniqObj2 = clearSessionObject(tmpUniqObj2);
                 tmpPreviousUniq += tmpUniqObj2.u;
                 tmpPreviousPaying += tmpUniqObj2.p;
+                tmpPreviousMsgEnabled += tmpUniqObj2.m;
             }
 
             if (previousUnique > tmpPreviousUniq) {
@@ -1028,8 +1050,8 @@ var metricProps = {
                 previousPayingTotal = tmpPreviousPaying;
             }
 
-            if (currentMsgEnabledTotal > tmpCurrentMsgEnabled) {
-                currentMsgEnabledTotal = tmpCurrentMsgEnabled;
+            if (previousMsgEnabledTotal > tmpPreviousMsgEnabled) {
+                previousMsgEnabledTotal = tmpPreviousMsgEnabled;
             }
 
             for (let i = 0; i < (_periodObj.currentPeriodArr.length); i++) {
@@ -1514,6 +1536,11 @@ var metricProps = {
 
         return retArr;
     }
+
+    //exposed for tests: which apps get a push section, and the period
+    //comparison for session metrics, are decided here
+    reports.hasPushCredentials = hasPushCredentials;
+    reports.getSessionData = getSessionData;
 
 }(reportsInstance));
 
