@@ -1,3 +1,16 @@
+## Version 25.03.61
+Fixes:
+- [views] `delete_view` without a `view_id` is answered with `400` instead of leaving the request hanging and reporting a crash
+
+Enterprise Features:
+- [license] A datapoint-limit-exceeded bar shows on every dashboard page for every member while usage is over the licence tier limit, replacing the overage notice only global admins saw
+
+Enterprise Fixes:
+- [drill] Segmentation meta for NPS, survey and rating events no longer crashes when the app has no drill meta for them
+
+Dependencies:
+- MongoDB driver 7.9.1, nodemailer 10.6.1, express-rate-limit 8.7.5, puppeteer 25.18.1, jimp 1.7.0, node-forge 1.4.4 (push), tar-stream 3.3.0 (system-utility) and other updates
+
 ## Version 25.03.60
 Security Fixes:
 - [core] Internal plugin events can no longer be requested as URL paths; such requests are answered with `400 Invalid path` instead of running plugin hooks (also fixes server crashes on `/o/method/total_users`)
@@ -37,6 +50,7 @@ Fixes:
 - [core] Drill keeps array segment values; device list updated; external IP looked up over https
 - [crashes] Better grouping of partially symbolicated crashes; custom `smart_regexes` fixed; full non-ASCII stacktrace downloads
 - [dashboards] Events widget breakdowns for event keys with a dot
+- [frontend] Localize shared dashboard controls and filters in ratings, crashes and Data Manager
 - [frontend] Static files no longer count toward the dashboard rate limit
 - [install] RHEL 8, Ubuntu 22.04 and npm installer fixes; hooks picks the isolated-vm build for the running Node.js
 - [populator, push, reports, sources, star-rating] Smaller fixes

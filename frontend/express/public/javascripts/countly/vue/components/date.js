@@ -966,7 +966,12 @@
                 type: [Array, Boolean],
                 default: false
             },
-            placeholder: {type: String, default: 'Select'},
+            placeholder: {
+                type: String,
+                default: function() {
+                    return CV.i18n('common.select');
+                }
+            },
             disabled: { type: Boolean, default: false},
             size: {type: String, default: 'small'},
             showRelativeModes: {type: Boolean, default: true },
@@ -1612,14 +1617,14 @@
     var globalDatepicker = countlyBaseComponent.extend({
         computed: {
             globalDate:
-            {
-                get: function() {
-                    return this.$store.getters["countlyCommon/period"];
-                },
-                set: function(newVal) {
-                    countlyCommon.setPeriod(newVal);
+                {
+                    get: function() {
+                        return this.$store.getters["countlyCommon/period"];
+                    },
+                    set: function(newVal) {
+                        countlyCommon.setPeriod(newVal);
+                    }
                 }
-            }
         },
         methods: {
             onChange: function() {

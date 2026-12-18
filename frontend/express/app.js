@@ -68,7 +68,7 @@ var versionInfo = require('./version.info'),
     url = require('url'),
     authorize = require('../../api/utils/authorizer.js'), //for token validations
     languages = require('../../frontend/express/locale.conf'),
-    rateLimit = require("express-rate-limit"),
+    { rateLimit } = require("express-rate-limit"),
     membersUtility = require("./libs/members.js"),
     argon2 = require('argon2'),
     countlyCommon = require('../../api/lib/countly.common.js'),
@@ -2146,4 +2146,6 @@ Promise.all([plugins.dbConnection(countlyConfig), plugins.dbConnection("countly_
     else {
         app.listen(serverOptions.port, serverOptions.host);
     }
+}).catch(function(err) {
+    log.e('Could not start the dashboard', err);
 });
