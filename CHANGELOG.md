@@ -1,5 +1,6 @@
 ## Version 25.03.62
 Security Fixes:
+- [docker] Node.js 26.15.1 in the api and frontend images (`JSON.parse` use-after-free fix, CVE-2026-143945)
 - [core] App icons and member avatars are processed with jimp 2, so a small image that claims huge dimensions can no longer make the server allocate about 1 GB of memory
 - [data-manager] `/i/data-manager/event/change-category` accepts only a JSON array of event keys: invalid input and reserved keys (`__proto__`, `constructor`, `prototype`) are answered with `400` and nothing is written, and an app without events is answered with `404`
 
