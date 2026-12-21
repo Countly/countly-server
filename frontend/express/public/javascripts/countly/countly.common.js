@@ -414,7 +414,8 @@
                 trend = "u"; //upward
             }
             else if (current === 0) {
-                pChange = "∞";
+                // (0 - previous) / previous: a fall to zero is a 100% drop
+                pChange = "-100%";
                 trend = "d"; //downward
             }
             else {

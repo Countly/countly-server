@@ -8,6 +8,7 @@ var countlyFs = {};
 
 var GridFSBucket = require("mongodb").GridFSBucket;
 var Readable = require('stream').Readable;
+var pipeline = require('stream').pipeline;
 var fs = require("fs");
 var path = require("path");
 var config = require("../config.js");
@@ -812,11 +813,11 @@ countlyFs.fs = {};
 
         var is = fs.createReadStream(source);
         var os = fs.createWriteStream(dest);
-        is.pipe(os);
-        is.on('end', function() {});
-        if (callback) {
-            os.on('finish', callback);
-        }
+        pipeline(is, os, function(err) {
+            if (callback) {
+                callback(err);
+            }
+        });
     };
 
     /**
@@ -869,11 +870,9 @@ countlyFs.fs = {};
         }
 
         var os = fs.createWriteStream(dest);
-        is.pipe(os);
-        is.on('end', function() {});
-        os.on('finish', function() {
+        pipeline(is, os, function(err) {
             if (callback) {
-                callback();
+                callback(err);
             }
         });
     };
