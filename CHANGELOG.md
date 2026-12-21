@@ -1,3 +1,33 @@
+## Version 25.03.62
+Security Fixes:
+- [core] App icons and member avatars are processed with jimp 2, so a small image that claims huge dimensions can no longer make the server allocate about 1 GB of memory
+- [data-manager] `/i/data-manager/event/change-category` accepts only a JSON array of event keys: invalid input and reserved keys (`__proto__`, `constructor`, `prototype`) are answered with `400` and nothing is written, and an app without events is answered with `404`
+
+Fixes:
+- [core] A metric that falls to zero shows a change of `-100%` instead of `∞` in dashboard totals, top events, the user analytics overview and emailed reports
+- [core] Date range queries for apps in Australian and New Zealand time zones are no longer one hour off on daylight saving switch days
+- [core] Database failures that no caller handles (failover, shutdown, cursor timeout) are logged instead of crashing the process with an unhandled rejection
+- [core] Batched event writes no longer fail on a value queued as a single object or `null`, and a batched read or database callback that throws is no longer called a second time ("Callback was already called")
+- [core] The server no longer crashes with `EPIPE` when stdout or stderr is closed at shutdown
+- [core] `/i/cms/clear` answers instead of leaving the request hanging
+- [core] With `fs` file storage, a failed file save returns the error to the caller instead of crashing the process
+- [core] Dashboard filter menus, reset and search controls, pagination and report manager labels can be translated, including the filter options in Ratings, Crashes and Data Manager
+- [remote-config] SDK requests answered with `400` no longer leave an unhandled rejection behind
+- [reports] Previewing or generating the PDF of an older report without a report type no longer crashes
+
+Enterprise Fixes:
+- [drill] Views keep their exit and bounce data when a user's first view is recorded under load
+- [drill] Segmentation meta handles failed journey, content and feedback name lookups, and an unparseable `by_val` is rejected only when the bookmark uses it
+- [cohorts] The cohort fix job and `/i/cohorts/cleanup` no longer hang when a database cursor fails, and a segmentation hash whose recalculation failed is no longer marked as calculated
+- [formulas] An unsaved formula that cannot be parsed or built is answered with `400 Incorrect formula` instead of failing
+- [data-manager] Failed reads and writes during SDK event validation are logged instead of crashing
+- [ab-testing] A failed user or cohort update during an experiment is logged instead of crashing
+- [active_directory] An unreadable token response stops the sign-in instead of continuing
+- [block, concurrent_users] Failed background writes are logged
+
+Dependencies:
+- MongoDB driver 7.10.0, puppeteer 26.1.0 (Chrome 159), jimp 2.3.1, nodemailer 10.6.7, express-rate-limit 8.7.6, lru-cache 11.6.0, argon2 0.45.3, undici 7.30.5 (countly-request), node-forge 1.4.5, protobufjs 7.6.6, fast-xml-parser 5.12.1 and websocket-driver 0.8.3 (push), and other updates
+
 ## Version 25.03.61
 Fixes:
 - [views] `delete_view` without a `view_id` is answered with `400` instead of leaving the request hanging and reporting a crash
