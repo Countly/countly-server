@@ -9,7 +9,7 @@ Fixes:
 - [core] Database failures that no caller handles (failover, shutdown, cursor timeout) are logged instead of crashing the process with an unhandled rejection
 - [core] Batched event writes no longer fail on a value queued as a single object or `null`, and a batched read or database callback that throws is no longer called a second time ("Callback was already called")
 - [core] The server no longer crashes with `EPIPE` when stdout or stderr is closed at shutdown
-- [core] `/i/cms/clear` answers instead of leaving the request hanging
+- [core] `/i/cms/clear` requires a global admin, as the CMS cache is shared by every app, and answers instead of leaving the request hanging
 - [core] With `fs` file storage, a failed file save returns the error to the caller instead of crashing the process
 - [core] Dashboard filter menus, reset and search controls, pagination and report manager labels can be translated, including the filter options in Ratings, Crashes and Data Manager
 - [remote-config] SDK requests answered with `400` no longer leave an unhandled rejection behind
@@ -26,7 +26,7 @@ Enterprise Fixes:
 - [block, concurrent_users] Failed background writes are logged
 
 Dependencies:
-- MongoDB driver 7.10.0, puppeteer 26.1.0 (Chrome 159), jimp 2.3.1, nodemailer 10.6.7, express-rate-limit 8.7.6, lru-cache 11.6.0, argon2 0.45.3, undici 7.30.5 (countly-request), node-forge 1.4.5, protobufjs 7.6.6, fast-xml-parser 5.12.1 and websocket-driver 0.8.3 (push), and other updates
+- MongoDB driver 7.10.0, puppeteer 26.1.0 (Chrome 159), jimp 2.3.1, nodemailer 10.6.7, express-rate-limit 8.7.6, lru-cache 11.6.0, argon2 0.45.3, undici 7.30.5 (countly-request), node-forge 1.4.5, protobufjs 7.6.6, fast-xml-parser 5.12.1 and websocket-driver 0.8.3 (push), semver 7.8.6 (push, hooks), and other updates
 
 ## Version 25.03.61
 Fixes:
