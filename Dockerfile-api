@@ -1,6 +1,6 @@
 # node:26-trixie-slim -- Node.js 26 (LTS) on Debian trixie-slim.
-# Multi-arch manifest list digest, resolved 2026-10-27.
-FROM node:26-trixie-slim@sha256:36793bcbb160a6a16cede1e62b93f84e26b78a972a8a4c0b879c1c12f22761ec AS builder-base
+# Multi-arch manifest list digest (Node 26.15.1, CVE-2026-143945), resolved 2026-12-18.
+FROM node:26-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b AS builder-base
 
 ENV NODE_OPTIONS="--max-old-space-size=2048"
 
@@ -103,7 +103,7 @@ RUN if [ "$TARGETARCH" = "arm64" ]; then export PUPPETEER_SKIP_DOWNLOAD=true; fi
 	chmod -R g=u /opt/countly
 
 
-FROM node:26-trixie-slim@sha256:36793bcbb160a6a16cede1e62b93f84e26b78a972a8a4c0b879c1c12f22761ec AS runtime
+FROM node:26-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b AS runtime
 
 ARG COUNTLY_PLUGINS=mobile,web,desktop,plugins,density,locale,browser,sources,views,logger,systemlogs,populator,reports,crashes,push,star-rating,slipping-away-users,compare,server-stats,dbviewer,times-of-day,compliance-hub,alerts,onboarding,consolidate,remote-config,hooks,dashboards,sdk,data-manager,guides
 ARG CMDSTAN_VERSION=2.36.0
