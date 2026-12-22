@@ -1129,3 +1129,284 @@ describe('Testing report subscription links', function() {
         }
     });
 });
+
+/**
+ * A report is stored under its owner and renders as that owner, so managing,
+ * sending and rendering one needs a credential with the owner's full access.
+ *
+ * Fixtures: an app without data, so an allowed send, preview or pdf answers "No data
+ * to report" without mailing or launching a renderer, one report on it, and tokens
+ * of the admin: one with every right on that app, one in the older format limited to
+ * the app, and one without restrictions.
+ */
+describe('Testing Reports through a token', function() {
+    const uniq = Date.now();
+    const tokens = {};
+    let apiKey = "";
+    let appId = "";
+    let reportId = "";
+    let fixture = null;
+
+    /**
+     * Call a report action
+     * @param {string} action - action name
+     * @param {object} credential - api_key or auth_token
+     * @param {object} args - action arguments
+     * @returns {Promise<object>} the response
+     */
+    function call(action, credential, args) {
+        return request.get('/i/reports/' + action).query(Object.assign({app_id: appId, args: JSON.stringify(args)}, credential));
+    }
+
+    /**
+     * Read the stored reports of the fixture app
+     * @returns {Promise<Array>} report documents
+     */
+    function storedReports() {
+        return testUtils.db.collection('reports').find({apps: appId}).sort({_id: 1}).toArray();
+    }
+
+    /**
+     * Build a core report on the fixture app
+     * @param {string} title - report title
+     * @returns {object} report config
+     */
+    function reportConfig(title) {
+        return Object.assign({}, newReport, {title: title, apps: [appId], metrics: {analytics: true}});
+    }
+
+    before(async function() {
+        apiKey = testUtils.get("API_KEY_ADMIN");
+        const app = await request.get('/i/apps/create').query({api_key: apiKey, args: JSON.stringify({name: "reportsToken" + uniq})});
+        app.status.should.equal(200, app.text);
+        appId = app.body._id;
+
+        const created = await call('create', {api_key: apiKey}, reportConfig("token-" + uniq));
+        created.status.should.equal(200, created.text);
+        const stored = await storedReports();
+        stored.length.should.equal(1);
+        fixture = stored[0];
+        reportId = fixture._id + "";
+
+        const all = {[appId]: {all: true, allowed: {}}};
+        const permission = {_: {a: [appId], u: [[appId]]}, c: all, r: all, u: all, d: all};
+        const restricted = await request.get('/i/token/create').query({api_key: apiKey, multi: true, ttl: 3600, permission: JSON.stringify(permission)});
+        restricted.status.should.equal(200, restricted.text);
+        tokens.permission = restricted.body.result;
+
+        const unrestricted = await request.get('/i/token/create').query({api_key: apiKey, multi: true, ttl: 3600});
+        unrestricted.status.should.equal(200, unrestricted.text);
+        tokens.unrestricted = unrestricted.body.result;
+
+        // tokens in this format are no longer issued, but stored ones keep working
+        const admin = await testUtils.db.collection('members').findOne({api_key: apiKey}, {projection: {_id: 1}});
+        tokens.app = crypto.randomBytes(20).toString('hex');
+        await testUtils.db.collection('auth_tokens').insertOne({
+            _id: tokens.app, ttl: 3600, ends: Math.round(Date.now() / 1000) + 3600, multi: true, owner: admin._id + "", app: [appId], endpoint: "", purpose: "reports test"
+        });
+    });
+
+    after(async function() {
+        await testUtils.db.collection('reports').deleteMany({apps: appId});
+        await testUtils.db.collection('auth_tokens').deleteMany({_id: {$in: Object.values(tokens)}});
+        if (appId) {
+            await request.get('/i/apps/delete').query({api_key: apiKey, args: JSON.stringify({app_id: appId})});
+        }
+    });
+
+    [["permission", "a token limited by permissions"], ["app", "a token limited to an app"]].forEach(function([name, title]) {
+        describe(title, function() {
+            const manage = 'A restricted token cannot manage or send reports';
+            const render = 'A restricted token cannot render this report';
+            const refusals = {
+                create: [() => reportConfig("token-refused-" + uniq), manage],
+                update: [() => Object.assign(reportConfig("token-changed-" + uniq), {_id: reportId}), manage],
+                status: [() => ({[reportId]: false}), manage],
+                send: [() => ({_id: reportId}), manage],
+                preview: [() => ({_id: reportId}), render],
+                pdf: [() => ({_id: reportId}), render],
+                delete: [() => ({_id: reportId}), manage],
+            };
+
+            // every action starts from the one fixture report, whatever the previous one did
+            beforeEach(async function() {
+                await testUtils.db.collection('reports').deleteMany({apps: appId});
+                await testUtils.db.collection('reports').insertOne(Object.assign({}, fixture));
+            });
+
+            Object.keys(refusals).forEach(function(action) {
+                it('should be refused ' + action + ' and leave the stored reports unchanged', async function() {
+                    const before = await storedReports();
+                    before.length.should.equal(1);
+                    const res = await call(action, {auth_token: tokens[name]}, refusals[action][0]());
+                    res.status.should.equal(403, res.text);
+                    res.body.result.should.equal(refusals[action][1]);
+                    JSON.stringify(await storedReports()).should.equal(JSON.stringify(before));
+                });
+            });
+
+            it('should still list reports', async function() {
+                const res = await request.get('/o/reports/all').query({auth_token: tokens[name], app_id: appId});
+                res.status.should.equal(200, res.text);
+                res.body.map((report) => report._id).should.containEql(reportId);
+            });
+        });
+    });
+
+    [["api_key", "the api_key of the owner"], ["auth_token", "an unrestricted token"]].forEach(function([type, title]) {
+        describe(title, function() {
+            const ownTitle = "token-allowed-" + type + "-" + uniq;
+            const credential = () => ({[type]: type === "api_key" ? apiKey : tokens.unrestricted});
+            const own = async() => (await storedReports()).filter((report) => report.title.indexOf(ownTitle) === 0);
+            let ownId = "";
+
+            it('should create a report', async function() {
+                const res = await call('create', credential(), reportConfig(ownTitle));
+                res.status.should.equal(200, res.text);
+                res.body.result.should.equal('Success');
+                const stored = await own();
+                stored.length.should.equal(1);
+                ownId = stored[0]._id + "";
+            });
+
+            it('should update it', async function() {
+                const res = await call('update', credential(), Object.assign(reportConfig(ownTitle + "-changed"), {_id: ownId}));
+                res.status.should.equal(200, res.text);
+                (await own())[0].title.should.equal(ownTitle + "-changed");
+            });
+
+            it('should change its status', async function() {
+                const res = await call('status', credential(), {[ownId]: false});
+                res.status.should.equal(200, res.text);
+                (await own())[0].enabled.should.equal(false);
+            });
+
+            ['send', 'preview', 'pdf'].forEach(function(action) {
+                it('should reach the report on ' + action, async function() {
+                    const res = await call(action, credential(), {_id: ownId});
+                    res.status.should.equal(200, res.text);
+                    res.body.result.should.equal('No data to report');
+                });
+            });
+
+            it('should delete it', async function() {
+                const res = await call('delete', credential(), {_id: ownId});
+                res.status.should.equal(200, res.text);
+                (await own()).length.should.equal(0);
+            });
+        });
+    });
+});
+
+/**
+ * A dashboards report follows its owner's current access to the dashboard, not the
+ * access they had when they created it.
+ *
+ * The dashboard's name is removed once the report exists: the dashboards plugin then
+ * has nothing to render, so an allowed action answers without launching a renderer.
+ */
+describe('Testing Reports on a dashboard that is no longer shared', function() {
+    const uniq = Date.now();
+    const email = "reportsunshared" + uniq + "@mail.test";
+    let apiKey = "";
+    let appId = "";
+    let memberApiKey = "";
+    let memberId = "";
+    let dashboardId = "";
+    let report = null;
+
+    /**
+     * Call a report action on the fixture report
+     * @param {string} action - action name
+     * @param {string} key - api_key of the caller
+     * @returns {Promise<object>} the response
+     */
+    function call(action, key) {
+        return request.get('/i/reports/' + action).query({api_key: key, app_id: appId, args: JSON.stringify({_id: report._id + ""})});
+    }
+
+    /**
+     * Change the stored dashboard
+     * @param {object} update - update document
+     * @returns {Promise<object>} update result
+     */
+    function updateDashboard(update) {
+        return testUtils.db.collection('dashboards').updateOne({_id: testUtils.db.ObjectID(dashboardId)}, update);
+    }
+
+    before(async function() {
+        apiKey = testUtils.get("API_KEY_ADMIN");
+        appId = testUtils.get("APP_ID");
+        const rights = {[appId]: {all: false, allowed: {reports: true}}};
+        const member = await request.get('/i/users/create').query({
+            api_key: apiKey,
+            args: JSON.stringify({
+                full_name: "reportsunshared" + uniq,
+                username: "reportsunshared" + uniq,
+                password: "p4ssw0rD!",
+                email: email,
+                permission: {_: {a: [], u: [[appId]]}, c: rights, r: rights, u: rights, d: rights}
+            })
+        });
+        member.status.should.equal(200, member.text);
+        memberApiKey = member.body.api_key;
+        memberId = member.body._id;
+
+        const dashboard = await request.get('/i/dashboards/create').query({api_key: apiKey, name: 'ReportsUnshared' + uniq, share_with: 'none'});
+        dashboard.status.should.equal(200, dashboard.text);
+        dashboardId = dashboard.body + "";
+        await updateDashboard({$set: {share_with: "selected-users", shared_email_view: [email]}});
+
+        const title = "unshared-" + uniq;
+        const config = {title: title, report_type: "dashboards", dashboards: dashboardId, emails: [email], frequency: "daily", timezone: "Etc/GMT", hour: 4, minute: 0, sendPdf: false};
+        const created = await request.get('/i/reports/create').query({api_key: memberApiKey, app_id: appId, args: JSON.stringify(config)});
+        created.status.should.equal(200, created.text);
+        report = await testUtils.db.collection('reports').findOne({title: title});
+        should.exist(report);
+        await updateDashboard({$unset: {name: ""}});
+    });
+
+    after(async function() {
+        if (report) {
+            await testUtils.db.collection('reports').deleteOne({_id: report._id});
+        }
+        if (dashboardId) {
+            await testUtils.db.collection('dashboards').deleteOne({_id: testUtils.db.ObjectID(dashboardId)});
+        }
+        if (memberId) {
+            await request.get('/i/users/delete').query({api_key: apiKey, args: JSON.stringify({user_ids: [memberId]})});
+        }
+    });
+
+    ['send', 'preview', 'pdf'].forEach(function(action) {
+        it('should reach the report on ' + action + ' while the dashboard is shared', async function() {
+            const res = await call(action, memberApiKey);
+            res.status.should.equal(200, res.text);
+            res.body.result.should.equal('No data to report from other plugins');
+        });
+    });
+
+    it('should stop sharing the dashboard', async function() {
+        await updateDashboard({$set: {share_with: "none", shared_email_view: []}});
+        const res = await request.get('/o/dashboards').query({api_key: memberApiKey, dashboard_id: dashboardId});
+        res.body.should.have.property('dashboard_access_denied', true);
+    });
+
+    ['send', 'preview', 'pdf'].forEach(function(action) {
+        it('should refuse ' + action + ' once the dashboard is not shared', async function() {
+            const res = await call(action, memberApiKey);
+            res.status.should.equal(401, res.text);
+        });
+    });
+
+    it('should not send it for a global admin either, since it is sent as its owner', async function() {
+        const res = await call('send', apiKey);
+        res.status.should.equal(200, res.text);
+        res.body.result.should.startWith('Report not sent');
+    });
+
+    it('should keep the report as it was', async function() {
+        const stored = await testUtils.db.collection('reports').findOne({_id: report._id});
+        JSON.stringify(stored).should.equal(JSON.stringify(report));
+    });
+});
