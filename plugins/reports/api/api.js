@@ -5,7 +5,7 @@ var common = require('../../../api/utils/common.js'),
     log = require('../../../api/utils/log')('reports:api'),
     ejs = require("ejs"),
     plugins = require('../../pluginManager.js'),
-    { validateCreate, validateRead, validateUpdate, validateDelete, getAdminApps, getUserAppsForFeaturePermission } = require('../../../api/utils/rights.js');
+    { validateCreate, validateRead, validateUpdate, validateDelete, getAdminApps, getUserAppsForFeaturePermission, isScopedCredential } = require('../../../api/utils/rights.js');
 
 const FEATURE_NAME = 'reports';
 
@@ -312,10 +312,32 @@ function publicReportFields(args) {
             });
         };
 
+        /**
+         * Answer 403 when a restricted token authenticated the request.
+         *
+         * A report is stored under its owner, and every send and preview renders it as
+         * that owner. A restricted token holds only part of its owner's access, so it
+         * may list reports, but not manage, send or render them.
+         *
+         * @param {object} params - request params object, member already validated
+         * @param {string} message - message to answer with
+         * @returns {boolean} true if the request was answered and the handler must stop
+         */
+        const refuseScopedCredential = function(params, message) {
+            if (isScopedCredential(params)) {
+                common.returnMessage(params, 403, message);
+                return true;
+            }
+            return false;
+        };
+
         switch (paths[3]) {
         case 'create':
             validateCreate(paramsInstance, FEATURE_NAME, function() {
                 var params = paramsInstance;
+                if (refuseScopedCredential(params, 'A restricted token cannot manage or send reports')) {
+                    return false;
+                }
                 var props = publicReportFields(params.qstring.args);
                 props.minute = (props.minute) ? parseInt(props.minute) : 0;
                 props.hour = (props.hour) ? parseInt(props.hour) : 0;
@@ -405,6 +427,9 @@ function publicReportFields(args) {
         case 'update':
             validateUpdate(paramsInstance, FEATURE_NAME, function() {
                 var params = paramsInstance;
+                if (refuseScopedCredential(params, 'A restricted token cannot manage or send reports')) {
+                    return false;
+                }
                 //_id names the report to update and is not part of the document;
                 //user is set at creation and must not be changed on update, since
                 //repointing it to an unresolvable id would make the scheduled
@@ -508,6 +533,9 @@ function publicReportFields(args) {
         case 'delete':
             validateDelete(paramsInstance, FEATURE_NAME, function() {
                 var params = paramsInstance;
+                if (refuseScopedCredential(params, 'A restricted token cannot manage or send reports')) {
+                    return false;
+                }
                 var argProps = {
                         '_id': { 'required': true, 'type': 'String'}
                     },
@@ -536,6 +564,9 @@ function publicReportFields(args) {
         case 'send':
             validateRead(paramsInstance, FEATURE_NAME, function() {
                 var params = paramsInstance;
+                if (refuseScopedCredential(params, 'A restricted token cannot manage or send reports')) {
+                    return false;
+                }
                 var argProps = {
                         '_id': { 'required': true, 'type': 'String'}
                     },
@@ -599,6 +630,9 @@ function publicReportFields(args) {
                     }
 
                     // TODO: Handle report type check
+                    if (refuseScopedCredential(params, 'A restricted token cannot render this report')) {
+                        return false;
+                    }
 
                     //renders the report's contents straight into the response, so the
                     //apps it covers have to be readable by the caller now, not merely
@@ -630,6 +664,9 @@ function publicReportFields(args) {
         case 'status':
             validateUpdate(paramsInstance, FEATURE_NAME, async function() {
                 var params = paramsInstance;
+                if (refuseScopedCredential(params, 'A restricted token cannot manage or send reports')) {
+                    return false;
+                }
                 const statusList = (params.qstring.args && typeof params.qstring.args === "object") ? params.qstring.args : {};
 
                 /**
