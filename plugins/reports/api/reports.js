@@ -80,7 +80,7 @@ var metricProps = {
      *
      * A report with no apps is a non-core report (a dashboard, say), whose target is
      * authorized by its own plugin through /report/authorize rather than per app, so
-     * there is nothing to judge here and it passes.
+     * there is nothing to judge here and it passes. ownerMayStillSend checks the target.
      *
      * @param {object} member - the member the report is scheduled as
      * @param {Array} apps - app ids the report covers
@@ -117,6 +117,40 @@ var metricProps = {
     }
 
     /**
+     * Verify the member may use a non-core report's target.
+     *
+     * A non-core report_type names the plugin that owns the report, and that
+     * plugin authorizes the target through the /report/authorize event: the
+     * dashboards plugin checks view access to report.dashboards there. This
+     * fails closed, so a report type whose plugin does not answer the event is
+     * not authorized. A plugin adding a new report type must implement
+     * /report/authorize for it.
+     *
+     * Core reports are authorized inline against the member's per-app reports
+     * permission instead, so they never reach this.
+     *
+     * @param {object} params - request params object
+     * @param {object} props - report related props
+     * @param {function} cb - callback receiving (err, authorized)
+     */
+    reports.validateNonCoreUser = function(params, props, cb) {
+        //the flag is only how the dispatch reports its result back, and props is built
+        //from the request, so a submitted authorized:true has to be cleared before the
+        //dispatch runs. Any path where no plugin overwrites it - an unrecognised report
+        //type, a disabled plugin, the dashboards handler's missing-dashboard and error
+        //paths - would otherwise read the caller's own value and fail open, which is
+        //what this check exists to prevent.
+        delete props.authorized;
+        plugins.dispatch("/report/authorize", { params: params, report: props }, function() {
+            //only an explicit true from a plugin that recognised the type authorizes
+            var authorized = props.authorized === true;
+            //and it must not be persisted onto the report document either
+            delete props.authorized;
+            cb(null, authorized);
+        });
+    };
+
+    /**
      * Whether a stored report may still be sent, judged by its owner's current access.
      *
      * Used by both the scheduled job and the send-now path, which reach the renderer by
@@ -148,7 +182,17 @@ var metricProps = {
                 log.w("Report " + report._id + " not sent: its creator no longer has access to the apps it covers");
                 return cb(false);
             }
-            cb(true);
+            if ((report.report_type || "core") === "core") {
+                return cb(true);
+            }
+            //a non-core report has no apps to judge: its target is authorized by the
+            //plugin that owns the type, against the owner's access as it is now
+            reports.validateNonCoreUser({member: owner}, report, function(err, authorized) {
+                if (!authorized) {
+                    log.w("Report " + report._id + " not sent: its creator no longer has access to the " + report.report_type + " target it covers");
+                }
+                cb(authorized);
+            });
         });
     };
 

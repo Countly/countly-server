@@ -1297,3 +1297,116 @@ describe('Testing Reports with a restricted token', function() {
         });
     });
 });
+
+/**
+ * A dashboards report follows its owner's current access to the dashboard, not the
+ * access they had when they created it.
+ *
+ * The dashboard's name is removed once the report exists: the dashboards plugin then
+ * has nothing to render, so an allowed action answers without launching a renderer.
+ */
+describe('Testing Reports on a dashboard that is no longer shared', function() {
+    const uniq = Date.now();
+    const email = "reportsunshared" + uniq + "@mail.test";
+    let apiKey = "";
+    let appId = "";
+    let memberApiKey = "";
+    let memberId = "";
+    let dashboardId = "";
+    let report = null;
+
+    /**
+     * Call a report action on the fixture report
+     * @param {string} action - action name
+     * @param {string} key - api_key of the caller
+     * @returns {Promise<object>} the response
+     */
+    function call(action, key) {
+        return request.get('/i/reports/' + action).query({api_key: key, app_id: appId, args: JSON.stringify({_id: report._id + ""})});
+    }
+
+    /**
+     * Change the stored dashboard
+     * @param {object} update - update document
+     * @returns {Promise<object>} update result
+     */
+    function updateDashboard(update) {
+        return testUtils.db.collection('dashboards').updateOne({_id: testUtils.db.ObjectID(dashboardId)}, update);
+    }
+
+    before(async function() {
+        apiKey = testUtils.get("API_KEY_ADMIN");
+        appId = testUtils.get("APP_ID");
+        const rights = {[appId]: {all: false, allowed: {reports: true}}};
+        const member = await request.get('/i/users/create').query({
+            api_key: apiKey,
+            args: JSON.stringify({
+                full_name: "reportsunshared" + uniq,
+                username: "reportsunshared" + uniq,
+                password: "p4ssw0rD!",
+                email: email,
+                permission: {_: {a: [], u: [[appId]]}, c: rights, r: rights, u: rights, d: rights}
+            })
+        });
+        member.status.should.equal(200, member.text);
+        memberApiKey = member.body.api_key;
+        memberId = member.body._id;
+
+        const dashboard = await request.get('/i/dashboards/create').query({api_key: apiKey, name: 'ReportsUnshared' + uniq, share_with: 'none'});
+        dashboard.status.should.equal(200, dashboard.text);
+        dashboardId = dashboard.body + "";
+        await updateDashboard({$set: {share_with: "selected-users", shared_email_view: [email]}});
+
+        const title = "unshared-" + uniq;
+        const config = {title: title, report_type: "dashboards", dashboards: dashboardId, emails: [email], frequency: "daily", timezone: "Etc/GMT", hour: 4, minute: 0, sendPdf: false};
+        const created = await request.get('/i/reports/create').query({api_key: memberApiKey, app_id: appId, args: JSON.stringify(config)});
+        created.status.should.equal(200, created.text);
+        report = await testUtils.db.collection('reports').findOne({title: title});
+        should.exist(report);
+        await updateDashboard({$unset: {name: ""}});
+    });
+
+    after(async function() {
+        if (report) {
+            await testUtils.db.collection('reports').deleteOne({_id: report._id});
+        }
+        if (dashboardId) {
+            await testUtils.db.collection('dashboards').deleteOne({_id: testUtils.db.ObjectID(dashboardId)});
+        }
+        if (memberId) {
+            await request.get('/i/users/delete').query({api_key: apiKey, args: JSON.stringify({user_ids: [memberId]})});
+        }
+    });
+
+    ['send', 'preview'].forEach(function(action) {
+        it('should reach the report on ' + action + ' while the dashboard is shared', async function() {
+            const res = await call(action, memberApiKey);
+            res.status.should.equal(200, res.text);
+            res.body.result.should.equal('No data to report from other plugins');
+        });
+    });
+
+    it('should stop sharing the dashboard', async function() {
+        await updateDashboard({$set: {share_with: "none", shared_email_view: []}});
+        const res = await request.get('/o/dashboards').query({api_key: memberApiKey, dashboard_id: dashboardId});
+        res.body.should.have.property('dashboard_access_denied', true);
+    });
+
+    ['send', 'preview'].forEach(function(action) {
+        it('should refuse ' + action + ' once the dashboard is not shared', async function() {
+            const res = await call(action, memberApiKey);
+            res.status.should.equal(401, res.text);
+        });
+    });
+
+    it('should not send it for a global admin either, since it is sent as its owner', async function() {
+        const res = await call('send', apiKey);
+        res.status.should.equal(200, res.text);
+        res.body.result.should.startWith('Report not sent');
+    });
+
+    it('should keep the report as it was', async function() {
+        const stored = await testUtils.db.collection('reports').findOne({_id: report._id});
+        JSON.stringify(stored).should.equal(JSON.stringify(report));
+    });
+});
