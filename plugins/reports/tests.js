@@ -1145,6 +1145,7 @@ describe('Testing Reports through a token', function() {
     let apiKey = "";
     let appId = "";
     let reportId = "";
+    let fixture = null;
 
     /**
      * Call a report action
@@ -1184,7 +1185,8 @@ describe('Testing Reports through a token', function() {
         created.status.should.equal(200, created.text);
         const stored = await storedReports();
         stored.length.should.equal(1);
-        reportId = stored[0]._id + "";
+        fixture = stored[0];
+        reportId = fixture._id + "";
 
         const all = {[appId]: {all: true, allowed: {}}};
         const permission = {_: {a: [appId], u: [[appId]]}, c: all, r: all, u: all, d: all};
@@ -1225,6 +1227,12 @@ describe('Testing Reports through a token', function() {
                 pdf: [() => ({_id: reportId}), render],
                 delete: [() => ({_id: reportId}), manage],
             };
+
+            // every action starts from the one fixture report, whatever the previous one did
+            beforeEach(async function() {
+                await testUtils.db.collection('reports').deleteMany({apps: appId});
+                await testUtils.db.collection('reports').insertOne(Object.assign({}, fixture));
+            });
 
             Object.keys(refusals).forEach(function(action) {
                 it('should be refused ' + action + ' and leave the stored reports unchanged', async function() {
