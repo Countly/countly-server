@@ -1132,3 +1132,165 @@ describe('Testing report subscription links', function() {
         }
     });
 });
+
+// A report is stored under its owner and renders as that owner, so a token holding only
+// part of the owner's access may list reports, but not manage, send or render them. The
+// owner's api_key and an unrestricted token, which is what a dashboard session uses, may.
+describe('Testing Reports with a restricted token', function() {
+    const uniq = Date.now();
+    const title = 'restricted-token-' + uniq;
+    const tokens = {};
+    let API_KEY_ADMIN = '';
+    let APP_ID = '';
+    let reportId = '';
+    let storedReport = null;
+
+    /**
+     * Call a reports endpoint
+     * @param {string} path - endpoint path
+     * @param {object} credential - api_key or auth_token
+     * @param {object} [args] - args object
+     * @returns {Promise<object>} the response
+     */
+    function call(path, credential, args) {
+        const query = Object.assign({app_id: APP_ID}, credential);
+        if (args) {
+            query.args = JSON.stringify(args);
+        }
+        return request.get(path).query(query);
+    }
+
+    /**
+     * Report config on the test app, with a metric the reports plugin resolves itself
+     * @param {string} reportTitle - report title
+     * @returns {object} report config
+     */
+    function reportConfig(reportTitle) {
+        return Object.assign({}, newReport, {title: reportTitle, apps: [APP_ID], metrics: {analytics: true}, sendPdf: false, emails: ['restricted-' + uniq + '@mail.test']});
+    }
+
+    /**
+     * Create a token of the admin
+     * @param {object} [restriction] - permission or endpoint restriction
+     * @returns {Promise<string>} the token
+     */
+    async function createToken(restriction) {
+        const res = await request.get('/i/token/create').query(Object.assign({api_key: API_KEY_ADMIN, multi: true, ttl: 600}, restriction));
+        res.status.should.equal(200, res.text);
+        return res.body.result;
+    }
+
+    /**
+     * Read a report as it is stored
+     * @param {object} query - query on the reports collection
+     * @returns {Promise<object>} the stored document
+     */
+    function findStored(query) {
+        return testUtils.db.collection('reports').findOne(query);
+    }
+
+    /**
+     * Check a request was refused and left the stored report as it was
+     * @param {object} res - the response
+     * @returns {Promise<void>} resolves when checked
+     */
+    async function shouldBeRefused(res) {
+        res.status.should.equal(403, res.text);
+        res.body.result.should.startWith('A restricted token cannot');
+        const stored = await findStored({_id: testUtils.db.ObjectID(reportId)});
+        should.exist(stored);
+        JSON.stringify(stored).should.equal(JSON.stringify(storedReport));
+    }
+
+    before(async function() {
+        API_KEY_ADMIN = testUtils.get('API_KEY_ADMIN');
+        APP_ID = testUtils.get('APP_ID');
+
+        const created = await call('/i/reports/create', {api_key: API_KEY_ADMIN}, reportConfig(title));
+        created.status.should.equal(200, created.text);
+        storedReport = await findStored({title: title});
+        should.exist(storedReport);
+        reportId = storedReport._id + '';
+
+        const all = {[APP_ID]: {all: true, allowed: {}}};
+        tokens.permission = await createToken({permission: JSON.stringify({_: {a: [], u: [[APP_ID]]}, c: all, r: all, u: all, d: all})});
+        tokens.endpoint = await createToken({endpoint: '/i/reports/update'});
+        tokens.unrestricted = await createToken();
+    });
+
+    after(async function() {
+        await testUtils.db.collection('reports').deleteMany({title: {$regex: '^' + title}});
+        for (const token of Object.values(tokens)) {
+            const res = await request.get('/i/token/delete').query({api_key: API_KEY_ADMIN, tokenid: token});
+            should(res.status).equal(200);
+        }
+    });
+
+    it('should list reports', async function() {
+        const res = await call('/o/reports/all', {auth_token: tokens.permission});
+        res.status.should.equal(200, res.text);
+        res.body.map((r) => r._id).should.containEql(reportId);
+    });
+
+    it('should be refused creating a report', async function() {
+        await shouldBeRefused(await call('/i/reports/create', {auth_token: tokens.permission}, reportConfig(title + '-refused')));
+        should.not.exist(await findStored({title: title + '-refused'}));
+    });
+
+    it('should be refused updating a report', async function() {
+        await shouldBeRefused(await call('/i/reports/update', {auth_token: tokens.permission}, {_id: reportId, title: title + '-changed'}));
+    });
+
+    it('should be refused updating a report when it is limited to that endpoint', async function() {
+        await shouldBeRefused(await call('/i/reports/update', {auth_token: tokens.endpoint}, {_id: reportId, title: title + '-changed'}));
+    });
+
+    it('should be refused changing the status of a report', async function() {
+        await shouldBeRefused(await call('/i/reports/status', {auth_token: tokens.permission}, {[reportId]: false}));
+    });
+
+    it('should be refused sending a report', async function() {
+        await shouldBeRefused(await call('/i/reports/send', {auth_token: tokens.permission}, {_id: reportId}));
+    });
+
+    it('should be refused previewing a report', async function() {
+        await shouldBeRefused(await call('/i/reports/preview', {auth_token: tokens.permission}, {_id: reportId}));
+    });
+
+    it('should be refused deleting a report', async function() {
+        await shouldBeRefused(await call('/i/reports/delete', {auth_token: tokens.permission}, {_id: reportId}));
+    });
+
+    ['api_key', 'unrestricted token'].forEach(function(name) {
+        it('should leave every action available to the owner with an ' + name, async function() {
+            const credential = name === 'api_key' ? {api_key: API_KEY_ADMIN} : {auth_token: tokens.unrestricted};
+            const ownTitle = title + '-' + name.replace(/ /g, '-');
+
+            let res = await call('/i/reports/create', credential, reportConfig(ownTitle));
+            res.status.should.equal(200, res.text);
+            const created = await findStored({title: ownTitle});
+            should.exist(created);
+            const id = created._id + '';
+
+            res = await call('/i/reports/update', credential, Object.assign(reportConfig(ownTitle + '-changed'), {_id: id}));
+            res.status.should.equal(200, res.text);
+            (await findStored({_id: created._id})).title.should.equal(ownTitle + '-changed');
+
+            res = await call('/i/reports/status', credential, {[id]: false});
+            res.status.should.equal(200, res.text);
+            (await findStored({_id: created._id})).enabled.should.equal(false);
+
+            res = await call('/i/reports/send', credential, {_id: id});
+            res.status.should.equal(200, res.text);
+            res.body.should.have.property('result', 'Success');
+
+            res = await call('/i/reports/preview', credential, {_id: id});
+            res.status.should.equal(200, res.text);
+            res.headers['content-type'].should.startWith('text/html');
+
+            res = await call('/i/reports/delete', credential, {_id: id});
+            res.status.should.equal(200, res.text);
+            should.not.exist(await findStored({_id: created._id}));
+        });
+    });
+});
