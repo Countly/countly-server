@@ -5,7 +5,7 @@ var common = require('../../../api/utils/common.js'),
     log = require('../../../api/utils/log')('reports:api'),
     ejs = require("ejs"),
     plugins = require('../../pluginManager.js'),
-    { validateCreate, validateRead, validateUpdate, validateDelete, getAdminApps, getUserAppsForFeaturePermission } = require('../../../api/utils/rights.js');
+    { validateCreate, validateRead, validateUpdate, validateDelete, getAdminApps, getUserAppsForFeaturePermission, isScopedCredential } = require('../../../api/utils/rights.js');
 
 const FEATURE_NAME = 'reports';
 
@@ -312,10 +312,32 @@ function publicReportFields(args) {
             });
         };
 
+        /**
+         * Answer 403 when a restricted token authenticated the request.
+         *
+         * A report is stored under its owner, and every send and preview renders it as
+         * that owner. A restricted token holds only part of its owner's access, so it
+         * may list reports, but not manage, send or render them.
+         *
+         * @param {object} params - request params object, member already validated
+         * @param {string} message - message to answer with
+         * @returns {boolean} true if the request was answered and the handler must stop
+         */
+        const refuseScopedCredential = function(params, message) {
+            if (isScopedCredential(params)) {
+                common.returnMessage(params, 403, message);
+                return true;
+            }
+            return false;
+        };
+
         switch (paths[3]) {
         case 'create':
             validateCreate(paramsInstance, FEATURE_NAME, function() {
                 var params = paramsInstance;
+                if (refuseScopedCredential(params, 'A restricted token cannot manage or send reports')) {
+                    return false;
+                }
                 var props = publicReportFields(params.qstring.args);
                 props.minute = (props.minute) ? parseInt(props.minute) : 0;
                 props.hour = (props.hour) ? parseInt(props.hour) : 0;
@@ -393,7 +415,7 @@ function publicReportFields(args) {
                     //member may use it. Previously nothing checked this, so any
                     //member with reports-create rights could schedule a report
                     //against an arbitrary dashboard id.
-                    validateNonCoreUser(params, props, function(authErr, authorized) {
+                    reports.validateNonCoreUser(params, props, function(authErr, authorized) {
                         if (!authorized) {
                             return common.returnMessage(params, 401, 'User does not have right to access this information');
                         }
@@ -405,6 +427,9 @@ function publicReportFields(args) {
         case 'update':
             validateUpdate(paramsInstance, FEATURE_NAME, function() {
                 var params = paramsInstance;
+                if (refuseScopedCredential(params, 'A restricted token cannot manage or send reports')) {
+                    return false;
+                }
                 //_id names the report to update and is not part of the document;
                 //user is set at creation and must not be changed on update, since
                 //repointing it to an unresolvable id would make the scheduled
@@ -495,7 +520,7 @@ function publicReportFields(args) {
                         //is passed so the authorize flag never reaches $set.
                         var mergedReport = Object.assign({}, report, props);
                         mergedReport.report_type = effectiveType;
-                        validateNonCoreUser(params, mergedReport, function(authErr, authorized) {
+                        reports.validateNonCoreUser(params, mergedReport, function(authErr, authorized) {
                             if (!authorized) {
                                 return common.returnMessage(params, 401, 'User does not have right to access this information');
                             }
@@ -508,6 +533,9 @@ function publicReportFields(args) {
         case 'delete':
             validateDelete(paramsInstance, FEATURE_NAME, function() {
                 var params = paramsInstance;
+                if (refuseScopedCredential(params, 'A restricted token cannot manage or send reports')) {
+                    return false;
+                }
                 var argProps = {
                         '_id': { 'required': true, 'type': 'String'}
                     },
@@ -536,6 +564,9 @@ function publicReportFields(args) {
         case 'send':
             validateRead(paramsInstance, FEATURE_NAME, function() {
                 var params = paramsInstance;
+                if (refuseScopedCredential(params, 'A restricted token cannot manage or send reports')) {
+                    return false;
+                }
                 var argProps = {
                         '_id': { 'required': true, 'type': 'String'}
                     },
@@ -561,21 +592,29 @@ function publicReportFields(args) {
                         return false;
                     }
 
-                    reports.sendReport(common.db, id, function(err2, res2, skipped) {
-                        if (err2) {
-                            log.d("Error occurred while sending out report.", err2);
-                            common.returnMessage(params, 200, err2);
+                    validateReportTarget(params, result, function(authorized) {
+                        if (!authorized) {
+                            log.d("Rejected report send: report " + id + " targets an object the caller may not view");
+                            common.returnMessage(params, 401, 'User does not have right to access this information');
+                            return;
                         }
-                        else if (skipped) {
-                            //deliberately not sent: the member the report is scheduled as
-                            //may no longer read the apps it covers. Saying "Success" here
-                            //would report an email that never went out.
-                            log.d("Report " + id + " was not sent: its owner may no longer read the apps it covers");
-                            common.returnMessage(params, 200, "Report not sent: its owner no longer has access to the apps it covers");
-                        }
-                        else {
-                            common.returnMessage(params, 200, "Success");
-                        }
+
+                        reports.sendReport(common.db, id, function(err2, res2, skipped) {
+                            if (err2) {
+                                log.d("Error occurred while sending out report.", err2);
+                                common.returnMessage(params, 200, err2);
+                            }
+                            else if (skipped) {
+                                //deliberately not sent: the member the report is scheduled as
+                                //may no longer read what it covers. Saying "Success" here
+                                //would report an email that never went out.
+                                log.d("Report " + id + " was not sent: its owner may no longer read what it covers");
+                                common.returnMessage(params, 200, "Report not sent: its owner no longer has access to the apps or dashboard it covers");
+                            }
+                            else {
+                                common.returnMessage(params, 200, "Success");
+                            }
+                        });
                     });
                 });
             });
@@ -599,6 +638,9 @@ function publicReportFields(args) {
                     }
 
                     // TODO: Handle report type check
+                    if (refuseScopedCredential(params, 'A restricted token cannot render this report')) {
+                        return false;
+                    }
 
                     //renders the report's contents straight into the response, so the
                     //apps it covers have to be readable by the caller now, not merely
@@ -609,20 +651,28 @@ function publicReportFields(args) {
                         return false;
                     }
 
-                    reports.getReport(common.db, result, function(err2, res) {
-                        if (err2) {
-                            common.returnMessage(params, 200, err2);
+                    validateReportTarget(params, result, function(authorized) {
+                        if (!authorized) {
+                            log.d("Rejected report preview: report " + id + " targets an object the caller may not view");
+                            common.returnMessage(params, 401, 'User does not have right to access this information');
+                            return;
                         }
-                        else {
-                            if (params && params.res) {
-                                var html = res.message;
-                                if ((result.report_type || "core") !== "core") {
-                                    html = ejs.render(res.message.template, res.message.data);
-                                }
 
-                                common.returnRaw(params, 200, html, {'Content-Type': 'text/html; charset=utf-8', 'Access-Control-Allow-Origin': '*'});
+                        reports.getReport(common.db, result, function(err2, res) {
+                            if (err2) {
+                                common.returnMessage(params, 200, err2);
                             }
-                        }
+                            else {
+                                if (params && params.res) {
+                                    var html = res.message;
+                                    if ((result.report_type || "core") !== "core") {
+                                        html = ejs.render(res.message.template, res.message.data);
+                                    }
+
+                                    common.returnRaw(params, 200, html, {'Content-Type': 'text/html; charset=utf-8', 'Access-Control-Allow-Origin': '*'});
+                                }
+                            }
+                        });
                     });
                 });
             });
@@ -630,6 +680,9 @@ function publicReportFields(args) {
         case 'status':
             validateUpdate(paramsInstance, FEATURE_NAME, async function() {
                 var params = paramsInstance;
+                if (refuseScopedCredential(params, 'A restricted token cannot manage or send reports')) {
+                    return false;
+                }
                 const statusList = (params.qstring.args && typeof params.qstring.args === "object") ? params.qstring.args : {};
 
                 /**
@@ -778,36 +831,23 @@ function publicReportFields(args) {
     }
 
     /**
-     * Verify the member may use a non-core report's target.
+     * Whether the caller may still use what a stored report targets.
      *
-     * A non-core report_type names the plugin that owns the report, and that
-     * plugin authorizes the target through the /report/authorize event: the
-     * dashboards plugin checks view access to report.dashboards there. This
-     * fails closed, so a report type whose plugin does not answer the event is
-     * not authorized. A plugin adding a new report type must implement
-     * /report/authorize for it.
-     *
-     * Core reports are authorized inline against the member's per-app reports
-     * permission instead, so they never reach this.
+     * appsArePermitted answers for the apps a report covers. A non-core report has
+     * none, and is judged by its own target instead: owning a report on a dashboard
+     * does not mean the dashboard is still shared with its owner.
      *
      * @param {object} params - request params object
-     * @param {object} props - report related props
-     * @param {function} cb - callback receiving (err, authorized)
+     * @param {object} report - the stored report
+     * @param {function} cb - callback receiving (authorized)
+     * @returns {void}
      */
-    function validateNonCoreUser(params, props, cb) {
-        //the flag is only how the dispatch reports its result back, and props is built
-        //from the request, so a submitted authorized:true has to be cleared before the
-        //dispatch runs. Any path where no plugin overwrites it - an unrecognised report
-        //type, a disabled plugin, the dashboards handler's missing-dashboard and error
-        //paths - would otherwise read the caller's own value and fail open, which is
-        //what this check exists to prevent.
-        delete props.authorized;
-        plugins.dispatch("/report/authorize", { params: params, report: props }, function() {
-            //only an explicit true from a plugin that recognised the type authorizes
-            var authorized = props.authorized === true;
-            //and it must not be persisted onto the report document either
-            delete props.authorized;
-            cb(null, authorized);
+    function validateReportTarget(params, report, cb) {
+        if ((report.report_type || "core") === "core") {
+            return cb(true);
+        }
+        reports.validateNonCoreUser(params, report, function(err, authorized) {
+            cb(authorized);
         });
     }
 }());
