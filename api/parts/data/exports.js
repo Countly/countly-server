@@ -196,7 +196,17 @@ exports.convertData = function(data, type) {
         //the text qualifier rather than protection: the client strips it while parsing.
         //Field names are attacker controlled too when they come from event segmentation,
         //and json2csv writes them as the header row.
-        return new CsvParser({fields: obj.fields.map(preventCSVInjection)}).parse(obj.data.map(function(row) {
+        //The header shows the marked name; the value is read by the original key, so a
+        //column whose name needed marking keeps its values.
+        var csvFields = obj.fields.map(function(field) {
+            return {
+                label: preventCSVInjection(field),
+                value: function(row) {
+                    return row[field];
+                }
+            };
+        });
+        return new CsvParser({fields: csvFields}).parse(obj.data.map(function(row) {
             var neutralized = {};
             for (var key in row) {
                 neutralized[key] = preventCSVInjection(row[key]);
