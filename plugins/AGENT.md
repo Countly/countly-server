@@ -14,7 +14,7 @@ plugins/<name>/
 ```
 
 ## Testing
-- **Single plugin:** `npm run test:plugin -- <name>`
+- **Single plugin:** `countly plugin test <name>` (the plugin must be enabled and the server running)
 - **Lint plugin:** `countly plugin lint <name>`
 - **Auto-fix lint:** `countly plugin lintfix <name>`
 
