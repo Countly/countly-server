@@ -67,7 +67,7 @@ function flattenObject(ob, fields) {
                 if (fields) {
                     fields[i + delimiter + x] = true;
                 }
-                toReturn[i + delimiter + x] = preventCSVInjection(flatObject[x]);
+                toReturn[i + delimiter + x] = flatObject[x];
             }
         }
         else if (type === "[object Array]") {
@@ -114,14 +114,13 @@ var CSV_FORMULA_MARKER = "'";
 /**
  *  Escape values that can cause CSV injection
  *
- *  CSV only. flattenObject feeds the xls, xlsx and json paths as well, and those writers
- *  emit typed cells or JSON strings rather than anything a spreadsheet parses as a
- *  formula, so neutralizing there would put a marker into values that need none. This is
+ *  CSV only. flattenObject feeds the xls and xlsx paths as well, and those writers emit
+ *  typed cells rather than anything a spreadsheet parses as a formula, so neutralizing
+ *  there would put a marker into values that need none. This is
  *  called where CSV text is produced instead: processCSVvalue for the streamed writer,
  *  and convertData's csv branch for the buffered one.
  *
- *  Safe to apply twice - a value already carrying the marker is returned untouched -
- *  because a cell can reach it from a row and again from a serializer.
+ *  Safe to apply twice: a value already carrying the marker is returned untouched.
  *
  *  @param {varies} val - value to escape
  *  @returns {varies} escaped value
