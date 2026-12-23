@@ -1,6 +1,6 @@
 # Ubuntu 22.04: isolated-vm 7 (hooks custom code on Node.js 26) ships binaries that need
 # glibc >= 2.34 and the GCC 12 libstdc++, and cannot be compiled with focal's gcc 10.
-FROM phusion/baseimage:jammy-1.0.4
+FROM phusion/baseimage:jammy-1.0.5
 
 ARG COUNTLY_PLUGINS=mobile,web,desktop,plugins,density,locale,browser,sources,views,logger,systemlogs,populator,reports,crashes,push,star-rating,slipping-away-users,compare,server-stats,dbviewer,times-of-day,compliance-hub,alerts,onboarding,consolidate,remote-config,hooks,dashboards,sdk,data-manager,guides
 # Countly Enterprise:
