@@ -28,7 +28,9 @@ All API endpoints (except special cases) **must be secured** using validation me
 | `validateUpdate` | Check update permission on feature | `api_key`, `app_id` |
 | `validateDelete` | Check delete permission on feature | `api_key`, `app_id` |
 | `validateGlobalAdmin` | Check global admin status | `api_key` |
-| `dbUserHasAccessToCollection` | Check collection-level access | `member`, `app_id` |
+| `dbUserHasAccessToCollection` | Check collection-level access; calls back with a boolean | a validated `params.member`, collection name, optional `app_id` |
+
+A plugin's own feature name has to be registered through the `/permissions/features` event, or it cannot be granted to members.
 
 ### Usage Examples
 
@@ -42,6 +44,7 @@ plugins.register("/o/myfeature", function(ob) {
         // User has read access to this feature for the app
         common.returnOutput(params, data);
     });
+    return true; // the request is handled; without it the API also answers 400 "Invalid path"
 });
 
 // Write permission check
@@ -51,6 +54,7 @@ plugins.register("/i/myfeature/update", function(ob) {
         // User has update permission
         performUpdate(params);
     });
+    return true;
 });
 
 // Global admin check (no app context)
@@ -60,6 +64,7 @@ plugins.register("/i/admin/settings", function(ob) {
         // User is a global administrator
         updateGlobalSettings(params);
     });
+    return true;
 });
 ```
 
@@ -68,7 +73,7 @@ plugins.register("/i/admin/settings", function(ob) {
 For endpoints that expose entire collections (like data export):
 
 ```javascript
-const { dbUserHasAccessToCollection } = require('../../../api/utils/rights.js');
+const { validateRead, dbUserHasAccessToCollection } = require('../../../api/utils/rights.js');
 
 validateRead(params, 'core', function() {
     dbUserHasAccessToCollection(params, params.qstring.collection, function(hasAccess) {
@@ -124,43 +129,32 @@ This applies to all operations:
 
 ### Backend (API)
 
-API responses are automatically escaped when using standard output methods:
+The standard output methods escape strings inside the returned object or array. A bare string passed to `returnOutput` is not escaped.
 
 ```javascript
-// ✅ Auto-escaped - safe to use
-common.returnOutput(params, data);
-common.returnMessage(params, 200, 'Success');
+common.returnOutput(params, data);              // escapes " & ' < >
+common.returnMessage(params, 200, 'Success');   // only escapes strings that contain < or >
 ```
 
-For custom output, manually escape these characters:
-- `"` → `&quot;`
-- `&` → `&amp;`
-- `'` → `&#39;`
-- `<` → `&lt;`
-- `>` → `&gt;`
+`returnOutput` skips escaping when its third argument, `noescape`, is true. Never set it from request input.
 
-Use the built-in escape function:
+For custom output, use the built-in escape function. Without the second argument, a string that has no `<` or `>` is returned unchanged, quotes included, which is not safe inside an HTML attribute:
+
 ```javascript
-var safeString = common.escape_html(unsafeString);
+var safeString = common.escape_html(unsafeString, true); // escapes " & ' < >
 ```
 
 ### Frontend
 
-**Data from API should be rendered as text** (Vue will escape it):
+**Render data as text**; Vue escapes it:
 
 ```html
-<!-- ✅ Correct: Render API-provided text safely -->
-<p>{{ apiData.description }}</p>
-```
-
-**User input that bypasses API must be escaped as text**:
-
-```html
-<!-- ✅ Safe: Vue automatically escapes in text interpolation -->
 <span>{{ userInput }}</span>
 ```
 
-**Never use v-html with raw user input**:
+Strings that came through `returnOutput` are already escaped, so `{{ }}` escapes them a second time and entities such as `&amp;` become visible. Decode them first with `countlyCommon.unescapeHtml(value)` and render the result as text.
+
+**Never use v-html with user input, or with a value that went through `unescapeHtml`**:
 
 ```html
 <!-- ❌ DANGEROUS: XSS vulnerability -->
@@ -182,7 +176,7 @@ var testString = "<script>'&&&'</script>";
 
 ## MongoDB Injection Prevention
 
-MongoDB operations using the official driver are generally safe from code injection. However, data manipulation attacks are still possible.
+The driver does not build queries from strings, but a request can still change what a query means by sending an object where a value is expected.
 
 ### The Vulnerability
 
@@ -202,7 +196,7 @@ db.collection("members").findOne(params, function(err, user) {
 
 ### Prevention
 
-**Always cast authentication credentials to strings**:
+**Always cast authentication credentials to strings**. The API process turns parsed body fields into scalars (`common.asRequestScalar`), but the dashboard process (`frontend/express/app.js`) parses JSON bodies as they are, so objects arrive there unchanged. Values you parse yourself with `JSON.parse` are not covered either.
 
 ```javascript
 // ✅ Safe: Force string type
@@ -217,21 +211,25 @@ db.collection("members").findOne({
 });
 ```
 
-**For objects, validate no MongoDB operators are present**:
+**When an endpoint accepts a whole query, validate it with the `common` helpers and reject it if it is unsafe.** Do this where the query is first parsed. The query runs exactly as submitted or the request is rejected with `400`; it is never modified. Normal operators such as `$in` and `$expr` are allowed; `$where`, `$function` and `$accumulator` are rejected at any depth.
 
 ```javascript
-function isSafeQuery(obj) {
-    for (var key in obj) {
-        if (key.startsWith('$')) {
-            return false;  // MongoDB operator detected
-        }
-        if (typeof obj[key] === 'object' && obj[key] !== null && !isSafeQuery(obj[key])) {
-            return false;
-        }
-    }
-    return true;
+// A query from a request parameter, JSON string or object
+var parsed = common.parseUserQuery(params.qstring.query);
+if (parsed.error) {
+    log.d("Rejected user query" + common.reqInfo(params) + ": " + parsed.error);
+    return common.returnMessage(params, 400, parsed.error);
+}
+collection.find(parsed.query);
+
+// A query that is already parsed, for example with EJSON
+var badOp = common.findUnsafeMongoOperator(parsedQuery);
+if (badOp) {
+    return common.returnMessage(params, 400, common.unsafeQueryError(badOp));
 }
 ```
+
+These helpers block code execution, not access to other apps' data: add the `app_id` condition yourself.
 
 ---
 
@@ -239,7 +237,20 @@ function isSafeQuery(obj) {
 
 ### Validate File Types
 
+The API drops uploaded files unless the plugin declares the path that takes them:
+
 ```javascript
+plugins.uploadPaths.push({path: "/i/myfeature/upload"});
+```
+
+In the handler:
+
+```javascript
+// "upload" is the name of the form field the file was sent in
+if (!params.files || !params.files.upload) {
+    common.returnMessage(params, 400, 'Missing file');
+    return;
+}
 var tmp_path = params.files.upload.path;
 var type = params.files.upload.type;
 
@@ -265,18 +276,14 @@ if (!allowedTypes.includes(type)) {
 // ❌ Dangerous: Path traversal possible
 // User provides: "../../../etc/passwd"
 var filename = params.qstring.filename;
-fs.writeFile('/uploads/' + filename, data);
+fs.writeFile('/uploads/' + filename, data, callback);
 
 // ✅ Safe: Sanitize filename
 var safeFileName = common.sanitizeFilename(params.qstring.filename);
-fs.writeFile('/uploads/' + safeFileName, data);
+fs.writeFile('/uploads/' + safeFileName, data, callback);
 ```
 
-The `sanitizeFilename` function:
-- Removes path separators (`/`, `\`)
-- Removes null bytes
-- Limits length
-- Removes dangerous characters
+`sanitizeFilename` removes control characters (including null bytes), the characters `/ \ ? < > : * | "`, and leading dots. It does not limit the length. When a path has to stay inside a folder, use `common.resolvePathInBase(basePath, inputPath)`, which returns `null` for a path outside it.
 
 ---
 
@@ -300,7 +307,7 @@ exec("nodejs " + scriptPath, callback);
 ```javascript
 var cp = require('child_process');
 
-// ✅ Safe: Arguments are properly escaped
+// ✅ Safe: No shell runs, so the argument is passed as is
 var scriptPath = userInput;  // Even if: "myscript.js; rm -rf /"
 var process = cp.spawn("nodejs", [scriptPath]);
 
@@ -312,19 +319,13 @@ process.on('close', function(code) {
 // nodejs will fail to find file named "myscript.js; rm -rf /"
 ```
 
-**If you must use exec**, sanitize rigorously:
-
-```javascript
-var shellEscape = require('shell-escape');
-var safeArgs = shellEscape([userInput]);
-exec("nodejs " + safeArgs, callback);
-```
+Do not call `exec` or `execSync` with a built string, or `spawn` with `shell: true` and user input. ESLint (`security/detect-child-process`) only catches `exec`.
 
 ---
 
 ## CSV Injection Prevention
 
-When exporting data to CSV or Excel, cell values starting with special characters can be interpreted as formulas.
+In a CSV file, a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return can be read as a formula by a spreadsheet program.
 
 ### The Attack
 
@@ -337,29 +338,15 @@ When exported to CSV and opened in Excel, this launches the calculator (or worse
 
 ### Prevention
 
-```javascript
-var exports = require('../../../api/parts/data/exports.js');
+Export through `api/parts/data/exports.js` (`fromData`, `fromDatabase`, `fromRequest`, `fromRequestQuery`) and never build CSV by hand. The module puts a `'` in front of such cells, headers included, whenever it writes CSV.
 
-// Use the built-in function
-var safeValue = exports.preventCSVInjection(cellValue);
-
-// Or manually prefix dangerous characters
-function preventCSVInjection(value) {
-    if (typeof value === 'string') {
-        var dangerous = ['=', '+', '-', '@', '\t', '\r'];
-        if (dangerous.includes(value.charAt(0))) {
-            return "'" + value;  // Prefix with single quote
-        }
-    }
-    return value;
-}
-```
+The function that does it, `preventCSVInjection`, is private to that module. It is meant for CSV only: xls, xlsx and JSON output holds typed values that are not read as formulas, so do not add it there.
 
 ---
 
 ## Brute Force Prevention
 
-Protect authentication endpoints from brute force attacks.
+Protect authentication endpoints of the dashboard process from brute force attacks. For logins, build the key with `loginKey`, which trims the name and lowercases emails, so that different spellings of one login share a counter. On success, `resetForMember` clears the counters for both the username and the email.
 
 ```javascript
 var preventBruteforce = require('../../../frontend/express/libs/preventBruteforce.js');
@@ -367,21 +354,22 @@ var preventBruteforce = require('../../../frontend/express/libs/preventBruteforc
 function login(req, res) {
     var username = req.body.username;
     var password = req.body.password;
+    var key = preventBruteforce.loginKey(username);
     
-    preventBruteforce.isBlocked("login", username, function(isBlocked, fails, err) {
+    preventBruteforce.isBlocked("login", key, function(isBlocked, fails, err) {
         if (isBlocked) {
             res.status(429).json({error: "Too many failed attempts. Please try again later."});
             return;
         }
         
-        authenticateUser(username, password, function(success) {
-            if (success) {
-                // Reset fail counter on successful login
-                preventBruteforce.reset("login", username);
+        authenticateUser(username, password, function(member) {
+            if (member) {
+                // Reset fail counters on successful login
+                preventBruteforce.resetForMember(member);
                 // ... complete login
             } else {
                 // Increment fail counter
-                preventBruteforce.fail("login", username);
+                preventBruteforce.fail("login", key);
                 res.status(401).json({error: "Invalid credentials"});
             }
         });
@@ -391,25 +379,12 @@ function login(req, res) {
 
 ### Rate Limiting
 
-API endpoints can use rate limiting:
+Both processes have a limiter per IP address, set in the `security` settings:
 
-```javascript
-const { RateLimiterMemory } = require("rate-limiter-flexible");
+- **API:** `api_rate_limit_requests` and `api_rate_limit_window`. It is **off by default** (both are 0), is read when a worker starts, and does not cover `/i` and `/i/bulk`.
+- **Dashboard:** `dashboard_rate_limit_requests` and `dashboard_rate_limit_window`, 500 requests per 60 seconds by default. It applies in production mode only, and not to static files.
 
-const rateLimiter = new RateLimiterMemory({
-    points: 10,     // 10 requests
-    duration: 1,    // per 1 second
-});
-
-async function handleRequest(params) {
-    try {
-        await rateLimiter.consume(params.ip_address);
-        // Process request
-    } catch (rejRes) {
-        common.returnMessage(params, 429, "Too Many Requests");
-    }
-}
-```
+Do not rely on the API limiter for an endpoint that needs throttling. Give it its own with `rate-limiter-flexible`, as `api/api.js` does. `RateLimiterMemory` counts per worker process.
 
 ---
 
@@ -420,9 +395,10 @@ Before submitting code, verify:
 - [ ] All API endpoints use appropriate validation methods
 - [ ] All database operations include `app_id` where applicable
 - [ ] User credentials are cast to strings
+- [ ] Queries from requests are validated with `parseUserQuery` or `findUnsafeMongoOperator`
 - [ ] File uploads validate type and sanitize filename
 - [ ] Command line arguments use `spawn` with arrays
-- [ ] CSV exports use injection prevention
+- [ ] CSV exports go through `api/parts/data/exports.js`
 - [ ] Authentication endpoints have brute force protection
 - [ ] No `v-html` with unsanitized user input
 - [ ] Sensitive data is not logged
@@ -434,7 +410,7 @@ Before submitting code, verify:
 If you discover a security vulnerability:
 
 1. **DO NOT** create a public GitHub issue
-2. Email security@count.ly with details
+2. Email security@count.ly with details, or use GitHub's private vulnerability reporting
 3. Include steps to reproduce
 4. Allow time for a fix before disclosure
 

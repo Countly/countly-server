@@ -39,7 +39,7 @@ This document describes best practices for logging, debugging, and error reporti
   - Set `DEBUG=crashes:*,job:*` to enable debug logs for all crashes and job modules.
   - Example:
     ```bash
-    DEBUG=core:*,crashes:api npm run start:all:dev
+    DEBUG=core:*,crashes:api node api/api.js
     ```
 
 ## 5. Log Level Configuration

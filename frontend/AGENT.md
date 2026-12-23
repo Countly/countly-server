@@ -5,7 +5,7 @@ This guide is for AI agents and developers working in the `frontend/` dashboard 
 ## Essentials
 - **Tech:** Vue 2, Element UI
 - **Build assets:** `npx grunt dist-all`
-- **Start dashboard:** `npm run start:all:dev`
+- **Start dashboard:** `node frontend/express/app.js` (port 6001, needs MongoDB and the API)
 
 ## Conventions
 - Use PascalCase for component names

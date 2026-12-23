@@ -29,7 +29,7 @@ Run the complete test suite (requires clean Countly instance without admin user 
 countly test
 ```
 
-This runs ESLint validation followed by test suites in order:
+This turns off read and write batching, restarts the server and runs the test suites in order (it does not run ESLint):
 1. **frontend** — Setup, login tests
 2. **api** — User, app, token management tests
 3. **api.write** — Write operations, bulk requests
@@ -40,20 +40,13 @@ This runs ESLint validation followed by test suites in order:
 ### Specific Test Commands
 
 ```bash
-# Unit tests only (no Docker required)
-npm run test:unit
+# One unit test file (most need no server or database)
+npx mocha --exit test/unit-tests/<file>.js
 
-# Core API tests
-npm run test:api-core
-
-# CE plugin tests
-npm run test:lite-plugins
-
-# EE plugin tests
-npm run test:enterprise-plugins
-
-# Single plugin tests
-npm run test:plugin -- <pluginname>
+# Every test/*/*.js file, like `countly test` but without changing settings or restarting.
+# Set api.batch_processing and api.batch_read_processing to false first, or tests read data
+# before it is written. CI runs the core and plugin suites as separate jobs.
+npm test
 ```
 
 ### Plugin-Specific Tests
