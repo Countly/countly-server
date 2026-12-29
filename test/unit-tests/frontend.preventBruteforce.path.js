@@ -133,4 +133,44 @@ describe('preventBruteforce login counter key', function() {
             done();
         });
     });
+
+    it('clears the counter of the name an Active Directory member last signed in with', function(done) {
+        const saved = preventBruteforce.db;
+        let removed = null;
+        preventBruteforce.db = {
+            collection: function() {
+                return {
+                    remove: function(query, callback) {
+                        removed = query;
+                        callback();
+                    }
+                };
+            }
+        };
+        preventBruteforce.resetForMember({username: "jdoe", email: "john.doe@acme.com", provider: "ad", provider_id: "jdoe@acme.com"}, function() {
+            preventBruteforce.db = saved;
+            removed._id.$in.should.eql([
+                JSON.stringify(["login", "jdoe"]),
+                JSON.stringify(["login", "john.doe@acme.com"]),
+                JSON.stringify(["login", "jdoe@acme.com"])
+            ]);
+            done();
+        });
+    });
+});
+
+describe('preventBruteforce login names of a member', function() {
+    it('are the username, the name last signed in with and the email for an Active Directory member', function() {
+        preventBruteforce.loginNames({username: "jdoe", email: "john.doe@acme.com", provider: "ad", provider_id: "jdoe@acme.com"})
+            .should.eql(["jdoe", "jdoe@acme.com", "john.doe@acme.com"]);
+    });
+
+    it('leave out what an Active Directory member does not have', function() {
+        preventBruteforce.loginNames({username: "jdoe", email: "", provider: "ad"}).should.eql(["jdoe"]);
+    });
+
+    it('are only the username for any other member', function() {
+        preventBruteforce.loginNames({username: "someone", email: "someone@example.com", provider: "okta", provider_id: "okta-1"})
+            .should.eql(["someone"]);
+    });
 });
