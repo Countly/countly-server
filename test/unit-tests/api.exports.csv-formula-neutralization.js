@@ -1,5 +1,7 @@
 require("should");
+var zlib = require("zlib");
 var Readable = require("stream").Readable;
+var Writable = require("stream").Writable;
 var exportsApi = require("../../api/parts/data/exports.js");
 
 // Analytics data is written by whoever holds the app key, which ships inside published
@@ -33,7 +35,9 @@ describe("csv formula neutralization on export", function() {
                 write: function(s) {
                     out.push(s);
                 },
-                end: function() {}
+                end: function() {
+                    resolve(out.join(""));
+                }
             };
             var stream = {
                 stream: function() {
@@ -50,9 +54,6 @@ describe("csv formula neutralization on export", function() {
                 options.projection = projection;
             }
             exportsApi.stream({res: res}, stream, options);
-            setTimeout(function() {
-                resolve(out.join(""));
-            }, 150);
         });
     }
 
@@ -112,8 +113,8 @@ describe("csv formula neutralization on export", function() {
 
     describe("streamed export, no projection (also passes through flattenObject)", function() {
         it("neutralizes, and does so exactly once", async function() {
-            // both flattenObject and processCSVvalue neutralize on this path, so the
-            // marker must not be applied twice
+            // flattenObject returns raw values and processCSVvalue marks them, so each
+            // cell carries one marker
             var csv = await streamCsv({v: '=WEBSERVICE("http://x")', t: "\t=Y()"});
             noFormulaCells(csv);
             (csv.match(new RegExp(MARKER + "+", "g")) || []).forEach(function(run) {
@@ -147,14 +148,144 @@ describe("csv formula neutralization on export", function() {
     });
 
     describe("formats that are not csv", function() {
-        // flattenObject feeds xls, xlsx and json as well, and it used to neutralize for
-        // all of them: an xlsx cell or a json string came out with a marker it has no use
-        // for, because those writers emit typed cells rather than anything parsed as a
-        // formula.
+        // json is written as is, without flattenObject. The xls and xlsx writers do use
+        // it; they are covered with the nested values below.
         it("leaves the value alone in json", function() {
             var json = exportsApi.convertData([{a: "=WEBSERVICE(\"http://x\")", b: "\t=Y()"}], "json");
             json.indexOf(MARKER).should.equal(-1);
             JSON.parse(json)[0].a.should.equal("=WEBSERVICE(\"http://x\")");
+        });
+    });
+
+    describe("nested values, flattened to parent_child columns", function() {
+        // Every format but json goes through flattenObject. It used to neutralize the
+        // values it lifted out of nested objects, so xls and xlsx cells carried a marker
+        // for "n_b" but not for the same value at the top level.
+
+        /**
+         * A fresh document per call: flattenArray replaces the entries it is given.
+         * @returns {object} document with formula-looking values on three levels
+         */
+        function nestedDoc() {
+            return {a: "=1+1", n: {b: "=1+1", m: {c: "@SUM(1,1)"}, l: ["+1", "x"]}};
+        }
+        var HEADER = ["a", "n_b", "n_m_c", "n_l"];
+        var RAW = ["=1+1", "=1+1", "@SUM(1,1)", "+1, x"];
+        var MARKED = RAW.map(function(v) {
+            return MARKER + v;
+        });
+
+        /**
+         * Collect a readable stream.
+         * @param {Readable} stream - stream to read to its end
+         * @returns {Promise<Buffer>} everything it emitted
+         */
+        async function collect(stream) {
+            var chunks = [];
+            for await (var chunk of stream) {
+                chunks.push(chunk);
+            }
+            return Buffer.concat(chunks);
+        }
+
+        /**
+         * Run the streamed writer for any format over one document.
+         * @param {object} doc - the document to stream
+         * @param {string} type - export type
+         * @param {object} streamOptions - cursor stream options, fromDatabase passes a transform for json
+         * @returns {Promise<Buffer>} the written file
+         */
+        function streamExport(doc, type, streamOptions) {
+            return new Promise(function(resolve, reject) {
+                var out = [];
+                var res = new Writable({
+                    write: function(chunk, encoding, cb) {
+                        out.push(chunk);
+                        cb();
+                    }
+                });
+                res.writeHead = function() {};
+                res.on("error", reject);
+                res.on("finish", function() {
+                    resolve(Buffer.concat(out));
+                });
+                var stream = {
+                    stream: function() {
+                        return Readable.from([doc]);
+                    },
+                    once: function(ev, cb) {
+                        if (ev === "close") {
+                            setTimeout(cb, 0);
+                        }
+                    }
+                };
+                exportsApi.stream({res: res}, stream, {filename: "t", type: type, writeHeaders: true, streamOptions: streamOptions || {}});
+            });
+        }
+
+        /**
+         * Read the text cells of the first worksheet, through the zip central directory.
+         * @param {Buffer} file - xlsx file
+         * @returns {Array} rows of cell texts
+         */
+        function sheetRows(file) {
+            var end = file.lastIndexOf(Buffer.from("PK\x05\x06", "latin1"));
+            var entry = file.readUInt32LE(end + 16);
+            for (var left = file.readUInt16LE(end + 10); left > 0; left--) {
+                var nameLength = file.readUInt16LE(entry + 28);
+                var name = file.toString("utf8", entry + 46, entry + 46 + nameLength);
+                if (/^xl\/worksheets\/[^/]+\.xml$/.test(name)) {
+                    var local = file.readUInt32LE(entry + 42);
+                    var start = local + 30 + file.readUInt16LE(local + 26) + file.readUInt16LE(local + 28);
+                    var body = file.subarray(start, start + file.readUInt32LE(entry + 20));
+                    var xml = (file.readUInt16LE(entry + 10) === 8 ? zlib.inflateRawSync(body) : body).toString("utf8");
+                    return xml.match(/<row[\s\S]*?<\/row>/g).map(function(row) {
+                        return Array.from(row.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g), function(m) {
+                            return m[1];
+                        });
+                    });
+                }
+                entry += 46 + nameLength + file.readUInt16LE(entry + 30) + file.readUInt16LE(entry + 32);
+            }
+            throw new Error("no worksheet in the file");
+        }
+
+        ["xls", "xlsx"].forEach(function(type) {
+            it("leaves them unchanged in buffered " + type, async function() {
+                var file = await collect(exportsApi.convertData([nestedDoc()], type));
+                sheetRows(file).should.eql([HEADER, RAW]);
+            });
+
+            it("leaves them unchanged in streamed " + type, async function() {
+                // without a projection the header row is written last
+                sheetRows(await streamExport(nestedDoc(), type)).should.eql([RAW, HEADER]);
+            });
+        });
+
+        it("leaves them unchanged in buffered json", function() {
+            JSON.parse(exportsApi.convertData([nestedDoc()], "json")).should.eql([nestedDoc()]);
+        });
+
+        it("leaves them unchanged in streamed json", async function() {
+            var file = await streamExport(nestedDoc(), "json", {transform: JSON.stringify});
+            JSON.parse(file.toString()).should.eql([nestedDoc()]);
+        });
+
+        it("neutralizes them once in buffered csv", function() {
+            var lines = exportsApi.convertData([nestedDoc()], "csv").split("\n");
+            lines.map(cells).should.eql([HEADER, MARKED]);
+        });
+
+        it("neutralizes them once in streamed csv", async function() {
+            var lines = (await streamCsv(nestedDoc())).split("\r\n").filter(Boolean);
+            lines.map(cells).should.eql([MARKED, HEADER]);
+        });
+
+        it("neutralizes a header built from a nested key in both csv writers", async function() {
+            var buffered = exportsApi.convertData([{"=n": {b: "x"}}], "csv").split("\n");
+            cells(buffered[0]).should.eql([MARKER + "=n_b"]);
+            var streamed = (await streamCsv({"=n": {b: "x"}})).split("\r\n").filter(Boolean);
+            streamed.map(cells).should.eql([["x"], [MARKER + "=n_b"]]);
         });
     });
 
