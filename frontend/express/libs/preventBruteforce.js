@@ -149,14 +149,37 @@ preventBruteforce.loginCounterIds = function(identifier) {
 };
 
 /**
- * Clear every login failure counter of a member, by username and by email
+ * The names whose login failure counters are shown and unblocked as this member's.
+ * Failures are counted under the name typed. For most members that is the
+ * stored username. An Active Directory member can also sign in with a
+ * userPrincipalName, while the username stored is always the account name, so
+ * the name they last signed in with (provider_id) and their email, which is
+ * often the same as the userPrincipalName, count as theirs too.
+ * @param {object} member - member document
+ * @returns {Array<string>} the names, the username first
+ **/
+preventBruteforce.loginNames = function(member) {
+    var names = [member.username];
+    if (member.provider === "ad") {
+        [member.provider_id, member.email].forEach(function(name) {
+            if (typeof name === "string" && name.length) {
+                names.push(name);
+            }
+        });
+    }
+    return names;
+};
+
+/**
+ * Clear every login failure counter of a member: by username, by email, and by
+ * the other names they sign in with (see loginNames)
  * @param {object} member - member document
  * @param {Function} callback - callback to call when done
  **/
 preventBruteforce.resetForMember = function(member, callback) {
     callback = callback || function() {};
     var ids = [];
-    [member.username, member.email].forEach(function(value) {
+    [member.username, member.email].concat(preventBruteforce.loginNames(member)).forEach(function(value) {
         if (typeof value === "string" && value.length) {
             preventBruteforce.loginCounterIds(value).forEach(function(id) {
                 if (ids.indexOf(id) === -1) {

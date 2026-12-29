@@ -379,6 +379,9 @@ membersUtility.login = function(req, res, callback) {
 * @param {Function} callback - callback function. First parameter in callback
 * function is member object, if it could be retrieved succesfully. Second
 * parameter is a boolean that is true when logged in succesfully.
+* @param {object=} memberId - _id of the member to log in, when the caller knows
+* it. Usernames are not unique, so without it the member found by
+* req.body.username can be another one with the same username.
 * @example
 *   membersUtility.loginWithExternalAuthentication(req, res, function(member) {
         if(member) {
@@ -390,15 +393,16 @@ membersUtility.login = function(req, res, callback) {
     });
 **/
 
-membersUtility.loginWithExternalAuthentication = function(req, res, callback) {
+membersUtility.loginWithExternalAuthentication = function(req, res, callback, memberId) {
     if (!req.body || !req.body.username) {
         callback(undefined);
     }
 
     var username = (req.body.username + "").trim();
+    var query = memberId ? {_id: memberId} : {username};
 
-    membersUtility.db.collection('members').findOne({username}, (err, member) => {
-        if (member === undefined || member.locked) {
+    membersUtility.db.collection('members').findOne(query, (err, member) => {
+        if (!member || member.locked) {
             plugins.callMethod("loginFailed", {req: req, data: req.body});
             callback(member, false);
         }
@@ -1243,8 +1247,13 @@ membersUtility.createMember = async function(data, provider = '', deleteDuplicat
     user.journey_approver = !!data.journey_approver;
     user.journey_approver_bypass = !!data.journey_approver_bypass;
 
+    // An Active Directory member's provider_id is the name they typed at sign-in,
+    // their account name or their userPrincipalName. The other name is not another
+    // account, so the member is updated in place and keeps their _id and api_key.
+    const sameADMember = provider === 'ad' && existingMembers.length === 1 && existingMembers[0].provider === 'ad';
+
     try {
-        if (deleteDuplicate && (existingMembers.length >= 2 || (existingMembers.length === 1 && existingMembers[0].provider_id !== user.provider_id))) {
+        if (deleteDuplicate && !sameADMember && (existingMembers.length >= 2 || (existingMembers.length === 1 && existingMembers[0].provider_id !== user.provider_id))) {
             await membersUtility.removeMembers(query);
         }
 

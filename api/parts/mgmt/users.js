@@ -114,15 +114,13 @@ usersApi.getAllUsers = function(params) {
             var membersObj = {};
 
             for (let i = 0; i < members.length; i++) {
-                const counterIds = preventBruteforce.loginCounterIds(members[i].username);
-                const result = failedLogins.find(x => x._id === counterIds[0]) || failedLogins.find(x => x._id === counterIds[1]) || { fails: 0 };
+                // blocked under any of the names the member signs in with
+                members[i].blocked = preventBruteforce.loginNames(members[i]).some((name) => {
+                    const counterIds = preventBruteforce.loginCounterIds(name);
+                    const result = failedLogins.find(x => x._id === counterIds[0]) || failedLogins.find(x => x._id === counterIds[1]) || { fails: 0 };
 
-                if (result.fails > 0 && result.fails % bruteforceFails === 0 && Math.floor(new Date().getTime() / 1000) < (((result.fails / bruteforceFails) * bruteforceWait) + result.lastFail)) {
-                    members[i].blocked = true;
-                }
-                else {
-                    members[i].blocked = false;
-                }
+                    return result.fails > 0 && result.fails % bruteforceFails === 0 && Math.floor(new Date().getTime() / 1000) < (((result.fails / bruteforceFails) * bruteforceWait) + result.lastFail);
+                });
 
                 members[i].global_admin = (members[i].global_admin === true);
                 members[i].locked = (members[i].locked === true);
@@ -142,20 +140,33 @@ usersApi.getAllUsers = function(params) {
 };
 
 /**
-* Reset timeban for user and output result to browser
+* Reset timeban for user and output result to browser. Clears the login counters
+* of the username sent, and those of the other names the members with that
+* username sign in with. If reading those members fails, the counters of the
+* username sent are still cleared.
 * @param {params} params - params object
 * @returns {boolean} true if timeban reseted
 **/
 usersApi.resetTimeBan = function(params) {
-    common.db.collection('failed_logins').remove({_id: {$in: preventBruteforce.loginCounterIds(params.qstring.username)}}, (err) => {
-        if (err) {
-            common.returnMessage(params, 500, 'Remove from collection failed.');
-            return false;
+    const username = params.qstring.username + "";
+
+    common.db.collection('members').find({username: username}, {projection: {username: 1, email: 1, provider: 1, provider_id: 1}}).toArray((membersErr, members) => {
+        if (membersErr) {
+            log.e('Could not read the members to clear their other login counters; clearing those of the username only', membersErr);
         }
 
-        common.returnOutput(params, true);
-    });
+        const names = (members || []).reduce((all, member) => all.concat(preventBruteforce.loginNames(member)), [username]);
+        const ids = [...new Set(names.flatMap(name => preventBruteforce.loginCounterIds(name)))];
 
+        common.db.collection('failed_logins').remove({_id: {$in: ids}}, (err) => {
+            if (err) {
+                common.returnMessage(params, 500, 'Remove from collection failed.');
+                return false;
+            }
+
+            common.returnOutput(params, true);
+        });
+    });
 
     return true;
 };
