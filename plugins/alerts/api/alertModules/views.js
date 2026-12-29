@@ -11,7 +11,7 @@ const commonLib = require("../parts/common-lib.js");
 const { ObjectId } = require('mongodb');
 
 const METRIC_TO_PROPERTY_MAP = {
-    "bounce rate": "b",
+    "bounce rate": "br",
     "# of page views": "t",
 };
 
@@ -58,7 +58,7 @@ module.exports.check = async({ alert, app, done, scheduledTo: date }) => {
 /**
  * Returns the view metric value by view id, date and metric type.
  * @param   {App}                       app    - app document
- * @param   {string}                    metric - "t" or "b" (from METRIC_TO_PROPERTY_MAP)
+ * @param   {string}                    metric - "t" or "br" (from METRIC_TO_PROPERTY_MAP)
  * @param   {string}                    view   - _id of the view from app_viewsmeta...
  * @param   {Date}                      date   - date of the value you're looking for
  * @param   {string}                    period - hourly|daily|monthly
@@ -88,5 +88,11 @@ async function getViewMetricByDate(app, metric, view, date, period) {
     if (period === "hourly") {
         scope = scope?.[dateComponents.days];
     }
-    return scope?.[dateKey]?.[metric];
+    const values = scope?.[dateKey];
+    if (metric === "br") {
+        // same as in the views table: bounces out of the visits that started on
+        // this view, in percent. There is no rate when no visit started here.
+        return values?.s ? Math.min(values.b || 0, values.s) / values.s * 100 : undefined;
+    }
+    return values?.[metric];
 }
