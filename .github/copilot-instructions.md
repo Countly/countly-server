@@ -6,12 +6,9 @@ Countly is a product analytics platform built with **Node.js 22+** (26 by defaul
 ## Architecture
 
 ### Multi-Process Architecture
-Countly runs as multiple services (start via `npm run start:all:dev`):
-- **API Server** (`api/api.js`) - SDK data ingestion on port 3001
+Countly runs as two processes (start each with `node <file>`):
+- **API Server** (`api/api.js`) - SDK data ingestion, read API and background jobs on port 3001
 - **Frontend** (`frontend/express/app.js`) - Dashboard on port 6001
-- **Job Server** (`jobServer/index.js`) - Background job processing
-- **Aggregator** (`api/aggregator.js`) - Data aggregation
-- **Ingestor** (`api/ingestor.js`) - High-volume data ingestion
 
 ### Plugin System
 Plugins extend Countly via event hooks. Each plugin has this structure:
@@ -117,7 +114,7 @@ var MyComponent = countlyVue.views.create({
 
 // Register route with kebab-case component names in templates
 app.route('/dashboard/myfeature', 'myfeature', function() {
-    new countlyVue.views.BackboneWrapper({ component: MyComponent }).render();
+    this.renderWhenReady(new countlyVue.views.BackboneWrapper({ component: MyComponent }));
 });
 ```
 
@@ -175,10 +172,9 @@ cp.spawn("command", [userInput]);  // Safe
 ## Testing
 
 ```bash
-npm run test:unit                 # Unit tests (no Docker)
-npm run test:api-core             # Core API tests
-npm run test:lite-plugins         # CE plugin tests
-npm run test:plugin -- <name>     # Single plugin tests
+npx mocha --exit test/unit-tests/<file>.js   # One unit test file (most need no server or database)
+countly plugin test <name>        # One enabled plugin, against a running server
+npm test                          # Everything (see test/README.md for what the server needs)
 
 # Linting
 countly plugin lint <pluginname>
@@ -224,7 +220,8 @@ Scripts in `bin/scripts/` must include:
 ## Development Commands
 
 ```bash
-npm run start:all:dev        # All services with hot reload
+node api/api.js              # API and jobs (port 3001)
+node frontend/express/app.js # Dashboard (port 6001)
 npx grunt dist-all           # Build all static assets (required after JS changes)
 npx grunt locales            # Build locale files
 

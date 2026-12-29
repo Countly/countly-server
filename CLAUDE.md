@@ -1,75 +1,68 @@
 # CLAUDE.md - Countly Server
 
-This file provides guidance for Claude (Anthropic) when working with this codebase.
-
-## Project Overview
-
-Countly is a product analytics platform. Backend: Node.js 22+ (26 by default), MongoDB. Frontend: Vue 2, Element UI, Backbone (legacy). Architecture is plugin-based.
+Countly is a plugin-based product analytics platform. This is the legacy server: Node.js 22+ (26 by default), MongoDB, and a Vue 2 / Element UI / Backbone dashboard. It runs as two processes, the API (`api/api.js`, port 3001, which also runs the jobs) and the dashboard (`frontend/express/app.js`, port 6001). There is no ClickHouse, Kafka, ingestor, aggregator or separate job server here; those belong to the newer platform.
 
 ## Quick Commands
 
 ```bash
-npm run start:all:dev        # Start all services (API:3001, Frontend:6001)
-npx grunt dist-all           # Build static assets (required after JS changes)
-npx grunt locales            # Build locale files
-npx grunt sass               # Compile SASS only
+# Run from source (needs MongoDB, npm install, the config files below and npx grunt dist-all)
+node api/api.js
+node frontend/express/app.js
 
-# Testing
-npm run test:unit            # Unit tests
-npm run test:plugin -- name  # Single plugin tests
-countly plugin lint name     # Lint plugin
-countly shellcheck           # Validate shell scripts
+npx grunt dist-all           # Rebuild all static assets (required after JS changes)
+npx grunt locales            # Rebuild locale files
+npx grunt sass               # Compile SCSS only
+
+# Lint
+npm run lint                 # Whole repository, as CI does
+countly plugin lint name     # One plugin (lintfix to fix)
+countly shellcheck           # All shell scripts
+
+# Tests
+npx mocha --exit test/unit-tests/<file>.js   # One unit test file; most need no server or database
+countly plugin test name     # One enabled plugin, against a running server with a global admin
+npm test                     # Everything; needs a prepared server, see test/README.md
 ```
+
+`countly` is the installed CLI (`bin/commands/countly.sh`); it only exists on a machine where the server was installed. Without it, `countly plugin test name` is `node bin/commands/scripts/plugin.js test name`. See `test/README.md`.
+
+A new checkout has no config files. Copy these samples: `api/config.sample.js` and `frontend/express/config.sample.js` to `config.js` beside them, `plugins/plugins.default.json` to `plugins/plugins.json`, and `frontend/express/public/javascripts/countly/countly.config.sample.js` to `countly.config.js` beside it. `.vscode/devsetup.sh` does this only in a new clone of `master` that it makes itself, not in the current checkout.
 
 ## Critical Security Rules
 
-**ALWAYS follow these - no exceptions:**
+1. **Every API endpoint validates rights** with `validateRead`, `validateCreate`, `validateUpdate` or `validateDelete` from `api/utils/rights.js` (`validateGlobalAdmin` for server-wide actions).
 
-1. **API endpoints must use validation**:
+2. **Every query on a collection shared between apps includes `app_id`**, writes above all. The validators only prove rights on the `app_id` in the request, so an `_id` alone lets a member reach another app's document:
    ```javascript
-   const { validateRead, validateCreate, validateUpdate, validateDelete } = require('../../../api/utils/rights.js');
-   validateRead(params, FEATURE_NAME, () => { /* handler */ });
-   ```
-
-2. **Write operations must include app_id**:
-   ```javascript
-   // CORRECT - prevents cross-app access
    db.collection("items").deleteOne({_id: id, app_id: params.app_id + ""});
    ```
+   Per-app collections (`'mydata' + appId`) are scoped by their name instead; build it from the validated `params.app_id`.
 
-3. **Cast user input to strings for auth**:
+3. **Cast user input to strings before using it for authentication** (`params.username + ""`). The API process turns parsed body fields into scalars, but the dashboard process parses JSON bodies as they are, so `{"$ne": 1}` can arrive as an object there. The same goes for anything the API parses itself, such as `params.qstring.args`.
+
+4. **Use `spawn` with an argument array, never `exec` with a built string.** ESLint catches `exec` with a built string (`security/detect-child-process`), but not `execSync` or `spawn` with `shell: true`; the rule covers those too.
+
+5. **Never put user data in `v-html`.** `common.returnOutput()` escapes HTML in its strings, so API data reaches the dashboard already escaped and `{{ }}` escapes it a second time. When entities such as `&amp;` show up, decode the value with `countlyCommon.unescapeHtml` and render it as text, never with `v-html`.
+
+6. **Validate user-supplied Mongo queries: reject, never strip.** Any query or filter that comes from a request and reaches `find`/`aggregate`/`update`/`delete` is checked at the endpoint where it is first parsed, not inside deep helpers or the `/drill/preprocess_query` hook. It runs exactly as submitted or the request gets a `400`.
    ```javascript
-   params.username = params.username + "";
-   ```
-
-4. **Use spawn, not exec for shell commands**:
-   ```javascript
-   cp.spawn("command", [userInput]);  // Safe
-   // exec("command " + userInput);   // VULNERABLE
-   ```
-
-5. **Never use v-html with user data** in Vue templates.
-
-6. **Validate user-supplied Mongo queries — reject, never strip**. Any query/filter that comes from a request and reaches `find`/`aggregate`/`update`/`delete` must be checked with the `common` helpers at the endpoint where it is first parsed (NOT inside deep helpers or the `/drill/preprocess_query` hook). The query is run exactly as submitted or the request is rejected with `400` — it is never modified.
-   ```javascript
-   // raw query STRING from a request param → parse + validate in one step
-   var parsed = common.parseUserQuery(params.qstring.query); // accepts string OR object
+   // query from a request param, string or object
+   var parsed = common.parseUserQuery(params.qstring.query);
    if (parsed.error) {
        log.d("Rejected user query" + common.reqInfo(params) + ": " + parsed.error);
        return common.returnMessage(params, 400, parsed.error);
    }
-   var query = parsed.query; // safe to run as-is
+   // run parsed.query as is
 
-   // ALREADY-parsed object — e.g. dbviewer parses with EJSON, or the query is
-   // nested in a larger saved payload. Validate that parsed object directly:
-   var parsedQuery = EJSON.parse(params.qstring.filter); // example: already parsed (EJSON / stored doc)
+   // already parsed (EJSON in dbviewer, or nested in a saved payload)
    var badOp = common.findUnsafeMongoOperator(parsedQuery);
    if (badOp) {
-       log.d("Rejected user query" + common.reqInfo(params) + ": Query contains disallowed operator: " + badOp);
-       return common.returnMessage(params, 400, "Query contains disallowed operator: " + badOp);
+       var error = common.unsafeQueryError(badOp);
+       log.d("Rejected user query" + common.reqInfo(params) + ": " + error);
+       return common.returnMessage(params, 400, error);
    }
    ```
-   `$expr` is allowed; `$where`/`$function`/`$accumulator` are rejected at any depth (including nested inside `$expr`). Log the rejection at the call site using the file's `log` and `common.reqInfo(params)` (which adds the endpoint path/method, without the api_key). Do NOT pass `params` into `parseUserQuery` and do NOT log inside it.
+   `$expr` is allowed; `$where`, `$function` and `$accumulator` are rejected at any depth, also inside `$expr`. Log at the call site with the file's `log` and `common.reqInfo(params)`, which leaves out the api_key. Do not pass `params` into `parseUserQuery` and do not log inside it.
 
 ## File Locations
 
@@ -79,7 +72,7 @@ countly shellcheck           # Validate shell scripts
 | Vue views | `plugins/<name>/frontend/public/javascripts/countly.views.js` |
 | Templates | `plugins/<name>/frontend/public/templates/` |
 | Localization | `plugins/<name>/frontend/public/localization/<name>.properties` |
-| Tests | `plugins/<name>/tests.js` |
+| Tests | `plugins/<name>/tests.js` or `plugins/<name>/tests/index.js` |
 
 ## Creating API Endpoints
 
@@ -90,20 +83,21 @@ const { validateRead } = require('../../../api/utils/rights.js');
 
 const FEATURE_NAME = 'myfeature';
 
+// Makes the feature available in member permissions
+plugins.register("/permissions/features", function(ob) {
+    ob.features.push(FEATURE_NAME);
+});
+
 plugins.register("/o/myfeature", function(ob) {
     var params = ob.params;
     validateRead(params, FEATURE_NAME, function() {
-        // Validate input
-        var argProps = {
+        var validation = common.validateArgs(params.qstring, {
             'id': { 'required': true, 'type': 'String' }
-        };
-        var validation = common.validateArgs(params.qstring, argProps, true);
+        }, true);
         if (!validation.obj) {
             common.returnMessage(params, 400, 'Error: ' + validation.errors);
             return;
         }
-        
-        // Query with app_id
         common.db.collection('mydata').findOne(
             {_id: validation.obj.id, app_id: params.app_id + ""},
             function(err, result) {
@@ -111,8 +105,11 @@ plugins.register("/o/myfeature", function(ob) {
             }
         );
     });
+    return true;
 });
 ```
+
+The handler must return something truthy (`true` or a promise) when it takes the request. Otherwise the API also answers `400 Invalid path`.
 
 ## Creating Vue Components
 
@@ -120,75 +117,63 @@ plugins.register("/o/myfeature", function(ob) {
 var MyComponent = countlyVue.views.create({
     template: countlyVue.T("/myplugin/templates/main.html"),
     mixins: [countlyVue.mixins.auth(FEATURE_NAME)],
-    data: function() {
-        return { items: [] };
-    },
-    computed: {
-        // Prefer computed over watchers
-    },
     methods: {
         refresh: function() {
-            // Called for auto-refresh
+            // Called by the dashboard's periodic refresh
         }
     }
 });
 
 app.route('/dashboard/myfeature', 'myfeature', function() {
-    new countlyVue.views.BackboneWrapper({ component: MyComponent }).render();
+    this.renderWhenReady(new countlyVue.views.BackboneWrapper({ component: MyComponent }));
 });
 ```
 
 ## MongoDB Patterns
 
+Always pass a projection when you need only some fields. For documents read or written on every request, use the batchers instead of direct calls:
+
 ```javascript
-// Read batcher for hot documents
-common.readBatcher.getOne("collection", {_id: id}, callback);
-
-// Write batcher for multiple updates
-common.writeBatcher.add("collection", id, {$inc: {count: 1}});
-
-// Always use projection
-db.collection('x').findOne({_id: id}, {projection: {field: 1}});
+common.readBatcher.getOne("collection", {_id: id}, projection, callback);  // cached read
+common.writeBatcher.add("collection", id, {$inc: {count: 1}});             // merged writes, upserts by default
 ```
 
 ## Plugin Lifecycle Hooks
 
+A plugin that stores data per app or per user must handle these. App hooks pass `ob.appId`; user hooks pass `ob.app_id`.
+
 ```javascript
-// Required if your plugin creates per-app collections
 plugins.register("/i/apps/create", function(ob) {
-    common.db.collection('mydata' + ob.appId).createIndex({"field": 1});
+    common.db.collection('mydata' + ob.appId).createIndex({"field": 1}, function() {});
 });
 
 plugins.register("/i/apps/delete", function(ob) {
-    common.db.collection('mydata' + ob.appId).drop();
+    common.db.collection('mydata' + ob.appId).drop(function() {});
 });
 
 plugins.register("/i/app_users/delete", function(ob) {
-    common.db.collection("mydata" + ob.app_id).deleteMany({uid: {$in: ob.uids}});
+    common.db.collection("mydata" + ob.app_id).deleteMany({uid: {$in: ob.uids}}, function() {});
 });
 ```
 
+Also handle:
+- `/i/apps/reset` and `/i/apps/clear_all`: delete all of the app's data and recreate the indexes.
+- `/i/apps/clear`: delete only data older than `ob.moment`. Do not share a handler with the two above.
+- `/i/app_users/export`: add the user's data to the export.
+- `/i/device_id`: two users were merged; move data from `ob.oldUser.uid` to `ob.newUser.uid`. Return the promise: the merge is retried later only when a returned promise rejects, so the handler must be safe to repeat.
+
+`CODING_GUIDELINES.md` has examples for most of these.
+
+Record create, update and delete actions with `plugins.dispatch("/systemlogs", {params, action, data})` and add a `systemlogs.action.<action>` string.
+
 ## CSS/Styling
 
-- Use SASS with SCSS syntax
-- BEM naming with `cly-vue-` prefix
-- Bulma classes use `bu-` prefix
+- SCSS, BEM naming with the `cly-vue-` prefix
+- Bulma classes use the `bu-` prefix
 - Use `@use`, never `@import`
-
-## Common Anti-Patterns to Avoid
-
-| Don't | Do Instead |
-|-------|------------|
-| `this.$parent.value = x` | Emit events: `this.$emit('update', x)` |
-| Deep watchers | Watch specific properties |
-| `v-html` with user data | Use `{{ }}` text interpolation |
-| Query without app_id | Always include `app_id` in queries |
-| `exec(cmd + userInput)` | `spawn(cmd, [userInput])` |
-| `replace(' ', '-')` | `replace(/ /g, '-')` for all occurrences |
 
 ## Detailed Documentation
 
-For comprehensive guidelines, read:
 - `CODING_GUIDELINES.md` - Full development standards
 - `docs/SECURITY.md` - Security requirements
 - `docs/VUEJS_GUIDELINES.md` - Vue patterns

@@ -392,7 +392,7 @@ cp.spawn("nodejs", [userInput]);
 
 ### CSV Injection Prevention
 
-Use `preventCSVInjection` when exporting to CSV/Excel formats.
+Export through `api/parts/data/exports.js`, which neutralizes formula cells in CSV output. Never build CSV by hand.
 
 ---
 
@@ -462,19 +462,14 @@ Documentation is generated in `countly/frontend/express/public/docs` with browse
 ### Running Tests
 
 ```bash
-# All tests via Grunt
+# All tests via Grunt (see test/README.md for what the server needs)
 npm test
 
-# Unit tests only (no Docker required)
-npm run test:unit
+# One unit test file (most need no server or database)
+npx mocha --exit test/unit-tests/<file>.js
 
-# API tests
-npm run test:api-core
-
-# Plugin tests
-npm run test:lite-plugins         # CE plugins
-npm run test:enterprise-plugins   # EE plugins
-npm run test:plugin -- <name>     # Single plugin
+# One enabled plugin, against a running server
+countly plugin test <name>
 ```
 
 ### Test Structure
@@ -554,10 +549,10 @@ plugins.register("/i/app_users/delete", function(ob) {
     }
 });
 
-// Handle device ID merge
+// Handle device ID merge. Return the promise: a rejected one makes the merge run again later
 plugins.register("/i/device_id", function(ob) {
     if (ob.oldUser.uid !== ob.newUser.uid) {
-        common.db.collection("app_mydata" + ob.app_id).updateMany(
+        return common.db.collection("app_mydata" + ob.app_id).updateMany(
             {uid: ob.oldUser.uid}, 
             {'$set': {uid: ob.newUser.uid}}
         );

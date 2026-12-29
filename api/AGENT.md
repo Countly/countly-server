@@ -4,8 +4,8 @@ This guide is for AI agents and developers working in the `api/` backend of Coun
 
 ## Essentials
 - **Tech:** Node.js 22+ (26 by default), MongoDB
-- **Start all services:** `npm run start:all:dev`
-- **Unit tests:** `npm run test:unit`
+- **Start the API:** `node api/api.js` (port 3001, needs MongoDB)
+- **One unit test file:** `npx mocha --exit test/unit-tests/<file>.js`
 - **Build frontend assets:** `npx grunt dist-all`
 
 ## Security
