@@ -523,7 +523,7 @@ function getPeriodObject(prmPeriod, bucket) {
     else if (/([1-9][0-9]*)weeks/.test(period)) {
         const nWeeks = parseInt(/([1-9][0-9]*)weeks/.exec(period)[1]);
         startTimestamp = _currMoment.clone().startOf("week").subtract((nWeeks - 1), "weeks");
-        cycleDuration = moment.duration(moment.duration(_currMoment.clone().diff(startTimestamp)).asDays() + 1, "days");
+        cycleDuration = moment.duration(Math.round(moment.duration(endTimestamp - startTimestamp).asDays()), "days");
         Object.assign(periodObject, {
             dateString: "D MMM",
             isSpecialPeriod: true
@@ -532,7 +532,7 @@ function getPeriodObject(prmPeriod, bucket) {
     else if (/([1-9][0-9]*)months/.test(period)) {
         const nMonths = parseInt(/([1-9][0-9]*)months/.exec(period)[1]);
         startTimestamp = _currMoment.clone().startOf("month").subtract((nMonths - 1), "months");
-        cycleDuration = moment.duration(moment.duration(_currMoment.clone().diff(startTimestamp)).asDays() + 1, "days");
+        cycleDuration = moment.duration(Math.round(moment.duration(endTimestamp - startTimestamp).asDays()), "days");
         Object.assign(periodObject, {
             dateString: "D MMM",
             isSpecialPeriod: true
@@ -541,7 +541,7 @@ function getPeriodObject(prmPeriod, bucket) {
     else if (/([1-9][0-9]*)years/.test(period)) {
         const nYears = parseInt(/([1-9][0-9]*)years/.exec(period)[1]);
         startTimestamp = _currMoment.clone().startOf("year").subtract((nYears - 1), "years");
-        cycleDuration = moment.duration(moment.duration(_currMoment.clone().diff(startTimestamp)).asDays() + 1, "days");
+        cycleDuration = moment.duration(Math.round(moment.duration(endTimestamp - startTimestamp).asDays()), "days");
         Object.assign(periodObject, {
             dateString: "D MMM",
             isSpecialPeriod: true
