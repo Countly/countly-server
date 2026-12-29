@@ -1,3 +1,18 @@
+## Version 25.03.63
+Upgrade Notes:
+- [active_directory] With `domainPrefix` set, a sign-in name with another domain or another spelling of it (`ad.test\jdoe` when the setting is `AD\`) is refused; such users sign in as `jdoe`, with the configured prefix, or with their UPN
+
+Security Fixes:
+- [core] An external sign-in (such as Active Directory) opens the session of the member it belongs to, found by member id, instead of any member that has the same username
+- [active_directory] Sign-in names that could reach another person are refused: `DOMAIN\name` with a domain other than `domainPrefix`, and names matching more than one directory user; names are escaped in the directory search
+
+Fixes:
+- [core] A member whose username another member also has can save their account settings without changing the username
+- [core] Sign-in blocks and the admin unblock also cover the name an Active Directory member last signed in with, and their email
+
+Enterprise Fixes:
+- [active_directory] In LDAP mode the username is the directory's account name (`sAMAccountName`), so signing in as `jdoe` and as `jdoe@acme.com` no longer flips the user between two names; existing users are corrected at their next sign-in
+
 ## Version 25.03.62
 Security Fixes:
 - [docker] Node.js 26.15.1 in the api and frontend images (`JSON.parse` use-after-free fix, CVE-2026-143945)
