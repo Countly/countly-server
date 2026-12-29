@@ -65,7 +65,12 @@ module.exports.getUserMetricByDate = getUserMetricByDate;
  */
 async function getUserMetricByDate(app, metric, date, period) {
     const dateComponents = commonLib.getDateComponents(date, app.timezone);
-    const monthFilter = String(dateComponents.years) + ":" + String(dateComponents.months);
+    // A person active on several days is in the `u` of each of those days, so daily
+    // values can't be added up to a month. The year document (m: "2026:0") keeps
+    // the unique count of every month in d.<month>.u
+    const isMonthlyUnique = period === "monthly" && metric === "u";
+    const monthFilter = String(dateComponents.years) + ":"
+        + String(isMonthlyUnique ? 0 : dateComponents.months);
     // Scoped to the app. `users` holds one document per app per month (split by
     // a device-id postfix, hence the several records merged below), so a filter
     // on the month alone summed every app in the deployment into this app's metric.
@@ -80,6 +85,9 @@ async function getUserMetricByDate(app, metric, date, period) {
         }
         else if (period === "daily") {
             value = record?.d?.[dateComponents.days]?.[metric];
+        }
+        else if (isMonthlyUnique) {
+            value = record?.d?.[dateComponents.months]?.[metric];
         }
         else if (period === "monthly") {
             for (let i = 1; i <= 31; i++) {
