@@ -178,10 +178,17 @@ const verifyUsersDataFromTable = ({
                     .elementExists(usersDataTableElements(index).CONSENT_OPT_OUT_LIST)
                     .then((isExists) => {
                         if (isExists) {
-                            cy.verifyElement({
-                                shouldNot: !isEmpty,
-                                labelElement: usersDataTableElements(index).CONSENT_OPT_OUT_LIST,
-                                labelText: optOut,
+                            // The populator opts a user in to each feature at random, so about
+                            // one user in nine has opted out of nothing. The list is then an
+                            // empty span with no size, which can never be visible.
+                            cy.getElement(usersDataTableElements(index).CONSENT_OPT_OUT_LIST).then(($list) => {
+                                if (optOut !== null || $list.text().trim() !== "") {
+                                    cy.verifyElement({
+                                        shouldNot: !isEmpty,
+                                        labelElement: usersDataTableElements(index).CONSENT_OPT_OUT_LIST,
+                                        labelText: optOut,
+                                    });
+                                }
                             });
                         }
                     });
