@@ -8,8 +8,8 @@ const common = require('../../../../api/utils/common.js');
 const commonLib = require("../parts/common-lib.js");
 
 const METRIC_TO_PROPERTY_MAP = {
-    "non-fatal crashes/errors per session": "crnfses",
-    "fatal crashes/errors per session": "crfses",
+    "non-fatal crashes/errors per session": "crnf",
+    "fatal crashes/errors per session": "crf",
 };
 
 const TOTAL_CRASHES_METRIC = "# of crashes/errors";
@@ -98,7 +98,10 @@ module.exports.check = async function({ alert, app, done, scheduledTo: date }) {
  */
 async function calculateMetricByDate(app, metricString, date, period, versions) {
     if (Object.keys(METRIC_TO_PROPERTY_MAP).includes(metricString)) {
-        return getCrashDataByDate(app, METRIC_TO_PROPERTY_MAP[metricString], date, period, versions);
+        // same as Crashes / Sessions in the crashes section. There is no value without a session.
+        const sessions = await getCrashDataByDate(app, "cr_s", date, period, versions);
+        const crashes = await getCrashDataByDate(app, METRIC_TO_PROPERTY_MAP[metricString], date, period, versions) || 0;
+        return sessions ? crashes / sessions : undefined;
     }
     // # of crashes/errors
     else if (metricString === TOTAL_CRASHES_METRIC) {
@@ -109,14 +112,15 @@ async function calculateMetricByDate(app, metricString, date, period, versions) 
 }
 
 /**
- * Returns the total crash metric on the given date. Available metrics:
+ * Returns the total crash metric on the given date. A month is the sum of its days, which is
+ * right for crashes and sessions, not for the user metrics. Available metrics:
  *   cr_u    - simply users but tracked for crash plugin (can't use users from core
  *             aggregated data, because it needs more segmentation, like by app version, etc)
  *   cr_s    - simply sessions but tracked for crash plugin (can't use users from core
  *             aggregated data, because it needs more segmentation, like by app version, etc)
- *   crfses  - crash fatal free sessions (how many users experienced any fatal crash in selected period)
+ *   crfses  - crash fatal free sessions (how many sessions had no fatal crash in selected period)
  *   crauf   - crash fatal free users (how many users experienced any fatal crash in selected period)
- *   crnfses - crash non fatal free sessions (how many users experienced any non fatal crash in selected period)
+ *   crnfses - crash non fatal free sessions (how many sessions had no non fatal crash in selected period)
  *   craunf  - crash non fatal free users (how many users experienced any non fatal crash in selected period)
  *   cruf    - unique fatal crashes (on per crash group) per period
  *   crunf   - unique non fatal crashes (one per crash group) per period
@@ -132,41 +136,38 @@ async function calculateMetricByDate(app, metricString, date, period, versions) 
 async function getCrashDataByDate(app, metric, date, period, versions) {
     const dateComponents = commonLib.getDateComponents(date, app.timezone);
     // building ids with given args. example: if there are filters:
-    //   any**3:12:2**65c1f875a12e98a328d5eb9e_2024:2 // monthly
-    //   any**3:12:1**65c1f875a12e98a328d5eb9e_2024:0 // yearly
+    //   any**3:12:2**65c1f875a12e98a328d5eb9e_2024:2
     // if there are no filters:
-    //   65c1f875a12e98a328d5eb9e_2024:2 // monthly
-    //   65c1f875a12e98a328d5eb9e_2024:0 // yearly
+    //   65c1f875a12e98a328d5eb9e_2024:2
+    // The year's document (2024:0) has only the unique user metrics, no crashes or sessions.
     let recordIds = [];
-    const monthFilter = period === "monthly" ? "0" : String(dateComponents.months);
     if (Array.isArray(versions)) {
         recordIds = versions.map(version => "any**" + version + "**");
     }
     else {
         recordIds = [""];
     }
-    recordIds = recordIds.map(id => id + app._id.toString() + "_" + dateComponents.years + ":" + monthFilter);
+    recordIds = recordIds.map(id => id + app._id.toString() + "_" + dateComponents.years + ":" + dateComponents.months);
 
     const records = await common.db.collection("crashdata").find({ _id: { $in: recordIds } }).toArray();
     let number;
     for (let record of records) {
-        let context;
+        let contexts;
         if (period === "monthly") {
-            context = record?.d?.[dateComponents.months];
+            contexts = Object.values(record?.d || {});
         }
         else if (period === "daily") {
-            context = record?.d?.[dateComponents.days];
+            contexts = [record?.d?.[dateComponents.days]];
         }
         else {
-            context = record?.d?.[dateComponents.days]?.[dateComponents.hours];
+            contexts = [record?.d?.[dateComponents.days]?.[dateComponents.hours]];
         }
 
-        let value = context?.[metric];
-        if (typeof value === "number") {
-            if (typeof number !== "number") {
-                number = 0;
+        for (const context of contexts) {
+            const value = context?.[metric];
+            if (typeof value === "number") {
+                number = (number || 0) + value;
             }
-            number += value;
         }
     }
     return number;
