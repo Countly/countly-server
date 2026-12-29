@@ -970,7 +970,10 @@ membersUtility.settings = function(req, callback) {
                     return;
                 }
                 member.change = change;
-                if ((user && user._id + "" !== req.session.uid + "") || err2) {
+                // A member can already share their username with another one (an external sign-in
+                // does not check that it is free), and must still be able to save other settings.
+                var usernameChanged = member.username !== req.body.username;
+                if ((usernameChanged && user && user._id + "" !== req.session.uid + "") || err2) {
                     callback(false, "username-exists");
                 }
                 else {
