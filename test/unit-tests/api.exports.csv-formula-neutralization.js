@@ -130,6 +130,24 @@ describe("csv formula neutralization on export", function() {
     });
 
     describe("non-streaming convertData", function() {
+        it("keeps the values of a column whose name needs the marker", function() {
+            // the header shows the marked name, the rows still hold the original key
+            var csv = exportsApi.convertData([
+                {"=k": "y", "=n": {b: "=1+1"}, ok: "1"},
+                {"=k": "z", ok: "2"}
+            ], "csv");
+            csv.split("\n").should.eql([
+                "\"" + MARKER + "=k\",\"" + MARKER + "=n_b\",\"ok\"",
+                "\"y\",\"" + MARKER + "=1+1\",\"1\"",
+                "\"z\",,\"2\""
+            ]);
+        });
+
+        it("keeps apart two columns that get the same header", function() {
+            var csv = exportsApi.convertData([{"=k": "raw", "'=k": "quoted"}], "csv");
+            csv.split("\n").map(cells).should.eql([[MARKER + "=k", MARKER + "=k"], ["raw", "quoted"]]);
+        });
+
         it("covers the leading tab and carriage return it used to miss", function() {
             var csv = exportsApi.convertData([{a: "\t=Y()", b: "\r=Z()"}], "csv");
             noFormulaCells(csv.split("\n").join("\r\n"));
