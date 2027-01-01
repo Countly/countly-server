@@ -1,248 +1,248 @@
-const job = require("../parts/jobs/job.js");
+'use strict';
+/*
+ * api:topEvents runs as an IPCJob, in a forked executor process. Run inline, it kept the
+ * master event loop busy for minutes, and the master also accepts every API connection.
+ */
+const job = require("../parts/jobs/job.js"),
+    res = require("../parts/jobs/resource.js");
 const crypto = require("crypto");
-const Promise = require("bluebird");
-const countlyApi = {
-    data: {
-        fetch: require("../parts/data/fetch.js"),
-        lib: require("../lib/countly.model.js"),
-        common: require("../lib/countly.common.js")
-    }
-};
-const countlyEvents = countlyApi.data.lib.load("event");
-const countlyCommon = countlyApi.data.common;
+const fetch = require("../parts/data/fetch.js");
+const countlyModel = require("../lib/countly.model.js");
+const countlyCommon = require("../lib/countly.common.js");
 const common = require('../utils/common.js');
 const log = require('../utils/log.js')('job:topEvents');
 
+const METRICS = ["c", "s", "dur"];
+
+// Only the daily totals are needed: no hours, no segment values
+const DAILY_TOTALS = {m: 1};
+for (let day = 1; day <= 31; day++) {
+    for (const metric of METRICS) {
+        DAILY_TOTALS[`d.${day}.${metric}`] = 1;
+    }
+}
+
+/** Minimal lifecycle resource, lets the executor exit once the job is done **/
+class TopEventsResource extends res.Resource {
+    /**
+     * Open the resource
+     * @returns {Promise} promise
+     */
+    open() {
+        this.opened();
+        return Promise.resolve();
+    }
+
+    /**
+     * Close the resource
+     * @returns {Promise} promise
+     */
+    close() {
+        this.closed();
+        return Promise.resolve();
+    }
+
+    /**
+     * Keep the resource only while it is used
+     * @returns {Promise} promise
+     */
+    checkActive() {
+        return Promise.resolve(this.isBusy);
+    }
+}
+
 /** Class for job of top events widget **/
-class TopEventsJob extends job.Job {
-
+class TopEventsJob extends job.IPCJob {
     /**
-     * TopEvents initialize function
+     * Resource type name
+     * @returns {string} name
      */
-    async init() {
-        return this.getAllApps();
+    resourceName() {
+        return 'api:topEvents';
     }
 
     /**
-     * Events collections.
-     * @param {Object} params - event, id.
-     * @return {string} event collection.
+     * Create resource
+     * @param {string} _id - resource id
+     * @param {string} name - resource name
+     * @returns {TopEventsResource} resource
      */
-    eventsCollentions(params) {
-        const { event, id } = params;
-        const eventName = `${event}${id}`;
-        return `events${crypto.createHash("sha1").update(eventName).digest("hex")}`;
+    createResource(_id, name) {
+        return new TopEventsResource(_id, name);
     }
 
     /**
-     * If the event's name include [CLY], removed them.
-     * @param {array} eventsData - events list.
-     * @return {array} filtered data.
+     * Release resource
+     * @param {object} resource - resource to release
+     * @returns {Promise} promise
      */
-    eventsFilter(eventsData) {
-        return eventsData.filter(l => !l.includes('[CLY]'));
+    releaseResource(resource) {
+        return resource.close();
     }
 
     /**
-     * async
-     * Get events count.
-     * @param {Object} params - getEventsCount object
-     * @param {String} params.collectionNameEvents - event collection name
-     * @param {Object} params.ob - it contains all necessary info
-     * @param {string} params.event - event name
-     * @param {Object} params.data - dummy event data
-     * @returns {Promise.<boolean>} true.
+     * One run at a time
+     * @returns {number} concurrency
      */
-    async getEventsCount(params) {
-        const { collectionNameEvents, ob, data, event } = params;
-        return await new Promise((resolve) => {
-            countlyApi.data.fetch.getTimeObjForEvents(collectionNameEvents, ob, (doc) => {
-                countlyEvents.setDb(doc || {});
-                const countProp = countlyEvents.getNumber("c", true);
-                const sumProp = countlyEvents.getNumber("s", true);
-                const durationProp = countlyEvents.getNumber("dur", true);
-                data[event] = {};
-                data[event].data = {
-                    count: countProp,
-                    sum: sumProp,
-                    duration: durationProp
-                };
-                resolve(true);
-            });
-        });
+    getConcurrency() {
+        return 1;
     }
 
     /**
-     * async
-     * Get total sessions.
-     * @param {Object} params - getSessionsCount object
-     * @param {String} params.usersCollectionName - users collection name
-     * @param {Object} params.ob - it contains all necessary info
-     * @param {Object} params.sessionData - dummy session data
-     * @param {Object} params.usersData - dummy users data
-     * @returns {Promise.<boolean>} true.
+     * Name of the collection with the event's aggregated data
+     * @param {string} event - event key
+     * @param {string} appId - app id
+     * @returns {string} collection name
      */
-    async getSessionCount(params) {
-        const { ob, sessionData, usersData, usersCollectionName } = params;
-        return await new Promise((resolve) => {
-            countlyApi.data.fetch.getTimeObj(usersCollectionName, ob, (doc) => {
-                countlyEvents.setDb(doc || {});
-                const sessionProp = countlyEvents.getNumber("t", true);
-                const usersProp = countlyEvents.getNumber("u", true);
-                sessionData.totalSessionCount = sessionProp.total;
-                sessionData.prevSessionCount = sessionProp["prev-total"];
-                usersData.totalUsersCount = usersProp.total;
-                usersData.prevUsersCount = usersProp["prev-total"];
-                resolve(true);
-            });
-        });
+    eventCollection(event, appId) {
+        return "events" + crypto.createHash("sha1").update(`${event}${appId}`).digest("hex");
     }
 
     /**
-     * Encode event name.
-     * @param {Object} data - event data.
-     * @return {Object} encoded data.
+     * Read the daily totals of one event, adding up split documents
+     * @param {string} collection - event collection
+     * @param {string[]} ids - month document ids
+     * @returns {Promise<object>} totals as {year: {month: {day: {c, s, dur}}}}
      */
-    encodeEvents(data) {
-        const _data = {};
-        Object.keys(data).forEach(key => {
-            const encodeKey = countlyCommon.encode(key);
-            _data[encodeKey] = data[key];
-        });
-        return _data;
-    }
-
-    /**
-     * timeSecond function
-     * @return {Number} - timesecond
-     */
-    timeSecond() {
-        return Math.round(new Date().getTime() / 1000);
-    }
-
-    /**
-     * mutatePeriod function
-     * @param {String} period - 30days, hour
-     * @return {String} - period
-     */
-    mutatePeriod(period) {
-        if (period === "yesterday") {
-            period = "today";
-        }
-        return period;
-    }
-
-    /**
-     * async
-     * That initialize function for TopEvents Job but Its main purpose is to get all the Apps.
-     * The errors of all functions will be caught here.
-     */
-    async getAllApps() {
-        try {
-            const getAllApps = await new Promise((res, rej) => common.db.collection("apps").find({}, { _id: 1, timezone: 1 }).toArray((err, apps) => err ? rej(err) : res(apps)));
-            await Promise.all(getAllApps.map((app) => this.getAppEvents(app)));
-        }
-        catch (error) {
-            log.e("TopEvents Job has a error: ", error);
-            throw error;
-        }
-    }
-
-    /**
-     * async
-     * saveAppEvents function
-     * @param {Object} params - saveAppEvents object
-     */
-    async saveAppEvents(params) {
-        const { data, sessionData, usersData, period, app: { _id }, totalCount, prevTotalCount, totalSum, prevTotalSum, totalDuration, prevTotalDuration } = params;
-        const encodedData = this.encodeEvents(data);
-        const timeSecond = this.timeSecond();
-        const currentPeriood = this.mutatePeriod(period);
-        await new Promise((res, rej) => common.db.collection(TopEventsJob.COLLECTION_NAME).findOneAndReplace(
-            {
-                app_id: _id, period: currentPeriood,
-            },
-            {
-                app_id: _id, ts: timeSecond, period: currentPeriood, data: encodedData, totalCount: totalCount, prevTotalCount: prevTotalCount, totalSum: totalSum, prevTotalSum: prevTotalSum, totalDuration: totalDuration, prevTotalDuration: prevTotalDuration, prevSessionCount: sessionData.prevSessionCount, totalSessionCount: sessionData.totalSessionCount, prevUsersCount: usersData.prevUsersCount, totalUsersCount: usersData.totalUsersCount
-            },
-            {
-                upsert: true
-            },
-            (error, records) => !error && records ? res(records) : rej(error))
-        );
-    }
-
-    /**
-     * async
-     * getAppEvents function
-     * @param {Object} app - saveAppEvents object
-     */
-    async getAppEvents(app) {
-        const getEvents = await new Promise((res, rej) => common.db.collection("events").findOne({ _id: app._id }, (errorEvents, result) => errorEvents ? rej(errorEvents) : res(result)));
-        if (getEvents && 'list' in getEvents) {
-            const eventMap = this.eventsFilter(getEvents.list);
-            if (eventMap && eventMap instanceof Array) {
-                for (const period of TopEventsJob.PERIODS) {
-                    const data = {};
-                    const sessionData = {};
-                    const usersData = {};
-                    const usersCollectionName = "users";
-                    const ob = { app_id: app._id, appTimezone: app.timezone, qstring: { period: period } };
-                    // if (period === "hour") {
-                    //     ob.time = common.initTimeObj(app.timezone, new Date().getTime());
-                    //     ob.qstring.action = "refresh";
-                    // }
-                    let totalCount = 0;
-                    let prevTotalCount = 0;
-                    let totalSum = 0;
-                    let prevTotalSum = 0;
-                    let totalDuration = 0;
-                    let prevTotalDuration = 0;
-                    for (const event of eventMap) {
-                        const collectionNameEvents = this.eventsCollentions({ event, id: app._id });
-                        await this.getEventsCount({ collectionNameEvents, ob, data, event });
-                        totalCount += data[event].data.count.total;
-                        prevTotalCount += data[event].data.count["prev-total"];
-                        totalSum += data[event].data.sum.total;
-                        prevTotalSum += data[event].data.sum["prev-total"];
-                        totalDuration += data[event].data.duration.total;
-                        prevTotalDuration += data[event].data.duration["prev-total"];
+    async getDailyTotals(collection, ids) {
+        // A failed read must reject: treating it as "no data" would overwrite good totals with zeros
+        const docs = await new Promise((resolve, reject) => common.db.collection(collection).find({_id: {$in: ids}}, DAILY_TOTALS).toArray((err, result) => err ? reject(err) : resolve(result || [])));
+        const totals = {};
+        for (const doc of docs) {
+            if (!doc || !doc.m || !doc.d) {
+                continue;
+            }
+            const [year, month] = doc.m.split(":");
+            totals[year] = totals[year] || {};
+            const days = totals[year][month] = totals[year][month] || {};
+            for (let day = 1; day <= 31; day++) {
+                const values = doc.d[day];
+                if (values) {
+                    days[day] = days[day] || {};
+                    for (const metric of METRICS) {
+                        if (values[metric]) {
+                            days[day][metric] = (days[day][metric] || 0) + values[metric];
+                        }
                     }
-                    await this.getSessionCount({ ob, sessionData, usersData, usersCollectionName });
-                    await this.saveAppEvents({ app, data, sessionData, usersData, period, totalCount, prevTotalCount, totalSum, prevTotalSum, totalDuration, prevTotalDuration });
                 }
             }
         }
-
+        return totals;
     }
 
+    /**
+     * Get total sessions and users of the app
+     * @param {object} app - app document
+     * @param {string} period - period
+     * @returns {Promise<object>} totals
+     */
+    getSessionCount(app, period) {
+        const ob = {app_id: app._id, appTimezone: app.timezone, qstring: {period}};
+        return new Promise((resolve, reject) => {
+            // getTimeObj hides read errors and returns empty data, so reject on them here
+            const db = {
+                collection: (name) => ({
+                    find: (query, projection) => ({
+                        toArray: (callback) => common.db.collection(name).find(query, projection).toArray((err, docs) => err ? reject(err) : callback(null, docs))
+                    })
+                })
+            };
+            fetch.getTimeObj("users", ob, {db}, (doc) => {
+                try {
+                    const model = countlyModel.load("event");
+                    model.setDb(doc || {});
+                    const sessions = model.getNumber("t", true);
+                    const users = model.getNumber("u", true);
+                    resolve({
+                        prevSessionCount: sessions["prev-total"],
+                        totalSessionCount: sessions.total,
+                        prevUsersCount: users["prev-total"],
+                        totalUsersCount: users.total
+                    });
+                }
+                catch (error) {
+                    reject(error);
+                }
+            });
+        });
+    }
 
     /**
-     * Run the job
-     * @param {Db} db connection
-     * @param {done} done callback
+     * Calculate and save top events of one app
+     * @param {object} app - app document
      */
-    async run(db, done) {
-        try {
-            await this.init();
-            done();
+    async processApp(app) {
+        const events = await new Promise((resolve, reject) => common.db.collection("events").findOne({_id: app._id}, (err, result) => err ? reject(err) : resolve(result)));
+        if (!events || !Array.isArray(events.list)) {
+            return;
         }
-        catch (error) {
-            done(error);
+        const ids = new Set();
+        const periods = TopEventsJob.PERIODS.map((period) => {
+            const periodObj = countlyCommon.getPeriodObj({appTimezone: app.timezone, qstring: {period}}, period);
+            for (const month of periodObj.reqMonthDbDateIds) {
+                ids.add("no-segment_" + month);
+                common.base64.forEach((postfix) => ids.add("no-segment_" + month + "_" + postfix));
+            }
+            return {
+                period,
+                periodObj,
+                data: {},
+                totals: {totalCount: 0, prevTotalCount: 0, totalSum: 0, prevTotalSum: 0, totalDuration: 0, prevTotalDuration: 0}
+            };
+        });
+        const monthIds = [...ids];
+
+        for (const event of events.list) {
+            if (event.includes('[CLY]')) {
+                continue;
+            }
+            const daily = await this.getDailyTotals(this.eventCollection(event, app._id), monthIds);
+            for (const {periodObj, data, totals} of periods) {
+                const numbers = countlyCommon.getDashboardData(daily, METRICS, ["u"], {}, {}, periodObj);
+                data[countlyCommon.encode(event)] = {data: {count: numbers.c, sum: numbers.s, duration: numbers.dur}};
+                totals.totalCount += numbers.c.total;
+                totals.prevTotalCount += numbers.c["prev-total"];
+                totals.totalSum += numbers.s.total;
+                totals.prevTotalSum += numbers.s["prev-total"];
+                totals.totalDuration += numbers.dur.total;
+                totals.prevTotalDuration += numbers.dur["prev-total"];
+            }
+        }
+
+        for (const {period, data, totals} of periods) {
+            const sessions = await this.getSessionCount(app, period);
+            const key = {app_id: app._id, period: period === "yesterday" ? "today" : period};
+            await new Promise((resolve, reject) => common.db.collection(TopEventsJob.COLLECTION_NAME).findOneAndReplace(
+                key,
+                {...key, ts: Math.round(Date.now() / 1000), data, ...totals, ...sessions},
+                {upsert: true},
+                (err, result) => err ? reject(err) : resolve(result)
+            ));
+        }
+    }
+
+    /**
+     * Run the job. Apps go one by one: getSessionCount reads the period from shared module state
+     */
+    async run() {
+        const apps = await new Promise((resolve, reject) => common.db.collection("apps").find({}, {_id: 1, timezone: 1}).toArray((err, result) => err ? reject(err) : resolve(result)));
+        let failed = 0;
+        for (const app of apps) {
+            try {
+                await this.processApp(app);
+            }
+            catch (error) {
+                failed++;
+                log.e("Top events failed for app %s, keeping its previous totals", app._id, error);
+            }
+        }
+        if (failed) {
+            throw new Error(`Top events failed for ${failed} of ${apps.length} apps`);
         }
     }
 }
 
-/**
- * TopEvents collection name.
- * @property {string}
- */
 TopEventsJob.COLLECTION_NAME = "top_events";
-
-/**
- * Events periods.
- * @property {array} ["30days", "hour", "month", "60days", "yesterday", "7days"]
- */
 TopEventsJob.PERIODS = ["30days", "yesterday"];
 
 module.exports = TopEventsJob;
