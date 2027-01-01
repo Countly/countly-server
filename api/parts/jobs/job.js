@@ -1067,6 +1067,9 @@ class IPCFaçadeJob extends ResourcefulJob {
 
         return this.resourceFaçade.run(this).then(() => {
             this.ipcChannel.remove();
+            // The executor's own finish update does not reach this process, and rescheduling
+            // saves this copy of the job: without this the run is stored as never finished
+            return this.job._finish();
         }, (error) => {
             this.ipcChannel.remove();
             log.e('[%s] Error in IPCFaçadeJob %s: %j / %j', this.job.channel, this.resourceFaçade._id, error, error.stack);
